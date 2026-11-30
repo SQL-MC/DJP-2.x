@@ -256,7 +256,7 @@ public class Tuner {
 
     public @Nullable TuningFail tickTuning(Minecraft client) {
         if (noteBlocks == null) {
-            return null; // 扫描未完成或已失败，跳过本 tick 防 NPE
+            return null; 
         }
         if (tunedAfter != Util.TIMESTAMP_UNINITIALIZED) return null;
 

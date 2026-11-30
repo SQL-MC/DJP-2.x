@@ -16,6 +16,8 @@ import semmiedev.disc_jockey.Util;
 import semmiedev.disc_jockey.mixin.EntryListWidgetAccessor;
 
 public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEntry> {
+    
+    public static java.util.function.Consumer<semmiedev.disc_jockey.Song> onProjectRequest = null;
 
     public SongListWidget(Minecraft client, int width, int height, int top, int itemHeight) {
         super(client, width, height, top, itemHeight);
@@ -34,6 +36,27 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
         return (java.util.List<SongListWidget.SongEntry>) ((EntryListWidgetAccessor) this).getChildrenList();
     }
 
+    
+    public boolean revealSong(semmiedev.disc_jockey.Song target) {
+        if (target == null) return false;
+        java.util.List<SongListWidget.SongEntry> djKids = getModifiableChildren();
+        for (int djI = 0; djI < djKids.size(); djI++) {
+            SongListWidget.SongEntry djE = djKids.get(djI);
+            if (djE == null || djE.song == null) continue;
+            if (djE.song == target || (target.fileName != null && target.fileName.equals(djE.song.fileName))) {
+                setSelected(djE);
+                double djWant = (double) (djI * getItemHeight());
+                for (Class<?> djC = getClass(); djC != null; djC = djC.getSuperclass()) {
+                    try { java.lang.reflect.Method djM = djC.getDeclaredMethod("setScrollAmount", double.class); djM.setAccessible(true); djM.invoke(this, djWant); return true; } catch (Throwable djIgnored) {}
+                }
+                for (Class<?> djC = getClass(); djC != null; djC = djC.getSuperclass()) {
+                    try { java.lang.reflect.Field djF = djC.getDeclaredField("scrollAmount"); djF.setAccessible(true); djF.setDouble(this, djWant); return true; } catch (Throwable djIgnored) {}
+                }
+                return true;
+            }
+        }
+        return false;
+    }
     public int getItemHeight() {
         return this.defaultEntryHeight;
     }
@@ -56,26 +79,19 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
         super.setSelected(entry);
     }
 
-    /* ========== ✅ 26.2 修复：实现 AbstractWidget 要求的 public 抽象方法 ==========
-       ✅ 修复 AbstractMethodError（crash-2026-08-27_17.27.10-client.txt）：
-           "SongListWidget does not define or inherit updateWidgetNarration"
-       ✅ 方法签名必须与父类一致：public void updateWidgetNarration(NarrationElementOutput)
-       ✅ 仅使用 output.add(NarratedElementType, Component) 提供朗读内容；
-           不调用不存在的 defaultNarrationText（该类在 26.2 中无此方法） */
+    
     @Override
     public void updateWidgetNarration(NarrationElementOutput output) {
         SongEntry selected = this.getSelected();
         if (selected != null && selected.song != null) {
-            // ★ 改用 safeName，杜绝 ______
+            
             output.add(NarratedElementType.TITLE, Component.literal(safeName(selected.song)));
         } else {
             output.add(NarratedElementType.TITLE, Component.translatable("disc_jockey.screen.select_song"));
         }
     }
 
-    /* ========== ★ 新增：歌名兜底（修列表/聊天栏显示 ______）==========
-       ✅ 空串 / null / 纯下划线(______) → 用 fileName(去后缀)，再不行用 "Untitled"
-       ✅ 保持原 "name (fileName)" 样式；只读字段、绝不修改 Song */
+    
     public static String safeName(Song s) {
         if (s == null) return "Untitled";
         String n = safePart(s.name);
@@ -88,7 +104,7 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
         return (base != null && !base.isEmpty()) ? base : "Untitled";
     }
 
-    /** 非空、非纯下划线的有效片段；"___"/"______" 返回 null */
+    
     private static String safePart(String t) {
         if (t == null) return null;
         String trimmed = t.trim();
@@ -113,9 +129,9 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
         public SongListWidget songListWidget;
         private long lastClickedAt = Util.TIMESTAMP_UNINITIALIZED;
 
-        // ❌ 已删除：private final Minecraft client = Minecraft.getInstance();
-        //    原因：SongEntry 常在 Minecraft 实例就绪前（后台线程 SongLoader）被构造，
-        //    final 字段会把 null 永久固化 → 渲染时 client.font 抛 NPE（打开歌曲列表即崩）。
+        
+        
+        
 
         public SongEntry(Song song, int index) {
             this.song = song;
@@ -124,7 +140,7 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
 
         @Override
         public void extractContent(GuiGraphicsExtractor context, int mouseX, int mouseY, boolean hovered, float deltaTicks) {
-            // 渲染期实时取，此时 Minecraft 必定已就绪
+            
             Minecraft mc = Minecraft.getInstance();
             if (mc == null || mc.font == null) return;
 
@@ -138,24 +154,22 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
                 context.fill(x + 1, y + 1, x + entryWidth - 1, y + entryHeight - 1, 0x000000);
             }
 
-            // ★ 改用 safeName，杜绝 ______
+            
+            
+            context.fill(x + 15, y + 2, x + 28, y + 14, 0xFF1B5E20);
+            context.text(mc.font, net.minecraft.network.chat.Component.literal("\u25b6"), x + 17, y + 2, selected ? 0xFFFFFFFF : 0xFF808080);
             context.text(mc.font, safeName(song), x + entryWidth / 2, y + 5, selected ? 0xFFFFFFFF : 0xFF808080);
 
-            /* ★ 收藏星标（26.3 最终修复：走 BlitCompat.blit，★ 无管线、不访问
-               RenderPipelines / RenderPipeline，从根本上消灭
-               NoSuchFieldError: GUI_TEXTURED）。
-               参数顺序：(context, texture, x, y, u, v, width, height, textureWidth, textureHeight)
-               icons.png = 52×12，4 帧横向排列：空星=0、空星hover=13、满星=26、满星hover=39，
-               每帧 13×12 → u∈{0,13,26,39}, width=13, height=12, tw=52, th=12。 */
+            
             BlitCompat.blit(context, ICONS,
                     x + 2, y + 2,
-                    (favorite ? 26 : 0) + (isOverFavoriteButton(mouseX, mouseY) ? 13 : 0), 0,
+                    (favorite ? 26 : 0) + (isOverFavoriteButton(mouseX, mouseY) || isOverProjectorButton(mouseX, mouseY) ? 13 : 0), 0,
                     13, 12,
                     52, 12);
         }
 
         public Component getNarrateText() {
-            // ★ 改用 safeName，杜绝 ______
+            
             return Component.literal(safeName(song));
         }
 
@@ -165,6 +179,13 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
             double mouseY = click.y();
             int button = click.button();
 
+            
+            System.out.println("[DJ66] click x=" + mouseX + " y=" + mouseY + " proj=" + isOverProjectorButton(mouseX, mouseY) + " star=" + isOverFavoriteButton(mouseX, mouseY));
+            if (isOverProjectorButton(mouseX, mouseY)) {
+                System.out.println("[DJ66] HIT song=" + song);
+                semmiedev.disc_jockey.gui.ProjectorAction.onClick(song);
+                return true;
+            }
             if (isOverFavoriteButton(mouseX, mouseY)) {
                 favorite = !favorite;
                 if (favorite) {
@@ -175,7 +196,7 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
                 return true;
             }
 
-            // MIDI 导入场景下 songListWidget 可能为 null，必须防御
+            
             if (songListWidget == null) return false;
 
             if (songListWidget.getSelected() == this && lastClickedAt != -1L && Util.now() - lastClickedAt <= 350) {
@@ -191,6 +212,12 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
             int x = this.getX();
             int y = this.getY();
             return mouseX > x + 2 && mouseX < x + 15 && mouseY > y + 2 && mouseY < y + 14;
+        }
+
+        private boolean isOverProjectorButton(double mouseX, double mouseY) {
+            int x = this.getX();
+            int y = this.getY();
+            return mouseX > x + 15 && mouseX < x + 28 && mouseY > y + 2 && mouseY < y + 14;
         }
     }
 }

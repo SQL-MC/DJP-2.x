@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey;
-// DJ_GUI23
+
 
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
@@ -454,7 +454,7 @@ public class DiscjockeyCommand {
                                 .executes(ctx -> {
                                     boolean v = !Main.SONG_PLAYER.autoPlay;
                                     Main.SONG_PLAYER.autoPlay = v;
-                                    // ★ 同步给预览器：预览与正式播放共用同一个 autoplay 开关
+                                    
                                     Previewer.autoPlay = v;
                                     if (v) {
                                         Main.SONG_PLAYER.loopSong = false;

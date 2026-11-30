@@ -12,6 +12,8 @@ public class Config implements ConfigData {
     
     public int configVersion = 1;
 
+    // DJ_ONCE: 控制唱片机投影仪的注册 / 创造栏 / 合成.
+    public boolean enableJukeboxProjectorItem = true;
     public boolean hideWarning;
 
     @ConfigEntry.Gui.Tooltip(count = 2)
