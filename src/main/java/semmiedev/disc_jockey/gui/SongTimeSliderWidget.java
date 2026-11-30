@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey.gui;
-// DJ_GUI23
+
 
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
@@ -26,8 +26,8 @@ public class SongTimeSliderWidget extends AbstractSliderButton {
         return padZeroes(seconds / 60, 2) + ":" + padZeroes(seconds % 60, 2);
     }
 
-    // DJ_GUI8: preview stays live while paused; GlobalPlay injects an empty
-    // Song to open the spectrum gate, so require at least one note.
+    
+    
     private static boolean previewActive() {
         try {
             Song s = Main.PREVIEWER.getInstance().getSong();
@@ -63,6 +63,10 @@ public class SongTimeSliderWidget extends AbstractSliderButton {
             return;
         }
         String prefix = previewActive() ? "\u266a " : "";
+        
+        String djSongName = (song.displayName != null && !song.displayName.isEmpty())
+                ? song.displayName : song.fileName;
+        if (djSongName != null && !djSongName.isEmpty()) prefix = prefix + djSongName + "  ";
         setMessage(Component.literal(prefix
                 + formatTimestamp((int) elapsedSeconds()) + " / "
                 + formatTimestamp((int) song.getLengthInSeconds())));

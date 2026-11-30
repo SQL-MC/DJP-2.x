@@ -1,8 +1,8 @@
 package semmiedev.disc_jockey;
-// DJ_GUI23
 
-import net.minecraft.world.item.Item;        // Item, Item.Properties
-import net.minecraft.core.Registry;           // Registry.register
+
+import net.minecraft.world.item.Item;        
+import net.minecraft.core.Registry;           
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.sounds.SoundSource;
@@ -137,15 +137,16 @@ public class Main implements ClientModInitializer {
                 ResourceKey.create(Registries.ITEM,
                         Identifier.fromNamespaceAndPath(MOD_ID, "jukebox_projector")))));
     static {
-    // 注册完立刻把引用塞给物品类，保证单实例
+    
         JukeboxProjectorItem.INSTANCE = (JukeboxProjectorItem) JUKEBOX_PROJECTOR;
-    }                  
+    }
 
     @Override
     public void onInitializeClient() {
         DiscJockeyCreativeTab.register();
         configHolder = AutoConfig.register(semmiedev.disc_jockey.Config.class, JanksonConfigSerializer::new);
         config = configHolder.getConfig();
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> refundProjectorIfDisabled(client));
 
         if (config.configVersion < 1) {
             config = new semmiedev.disc_jockey.Config();
@@ -236,7 +237,7 @@ public class Main implements ClientModInitializer {
                         "addLast", identifierClass, hudElementClass);
                 LOGGER.info("[Disc Jockey] ✓ Cached HudElementRegistry.addLast method");
 
-                // 回调命中判定：方法名像渲染回调 + 实参里能找到图形上下文。
+                
                 // 不写死参数个数，26.4 把 SAM 改成 1/2/3 参都能命中。
                 Object hudElement = java.lang.reflect.Proxy.newProxyInstance(
                         fabricClassLoader,
@@ -249,6 +250,16 @@ public class Main implements ClientModInitializer {
                                 try {
                                     renderSpectrumHud(ctx, mcInstance, mcClass, guiField, screenField,
                                             spectrumRendererClass);
+                                    
+                                    try {
+                                        Class<?> boCls = Class.forName("semmiedev.disc_jockey.gui.hud.BlocksOverlay");
+                                        for (java.lang.reflect.Method bm : boCls.getDeclaredMethods()) {
+                                            if (bm.getName().equals("extractContent") && bm.getParameterCount() == 2) {
+                                                if (args != null && args.length >= 2) bm.invoke(null, args[0], args[1]);
+                                                break;
+                                            }
+                                        }
+                                    } catch (Throwable ignored) {}
                                 } catch (Throwable renderEx) {
                                     LOGGER.error("[Disc Jockey] HUD render failed", renderEx);
                                 }
@@ -752,12 +763,12 @@ public class Main implements ClientModInitializer {
         }
     }
 
-    // ==================================================================
+    
     //  频谱 HUD 辅助（26.4-s5 / fabric-rendering-v1 29.x 适配）
-    //  设计原则：不写死 SAM 参数个数、不写死方法名、不写死 render 签名
-    // ==================================================================
+    
+    
 
-    /** 方法名是否像"渲染回调"。排除 Object 自带方法，其余含 render/extract/draw/hud 的都算。 */
+    
     private static boolean isRenderCallbackName(String n) {
         if (n == null || n.isEmpty()) return false;
         if ("toString".equals(n) || "hashCode".equals(n) || "equals".equals(n)) return false;
@@ -766,7 +777,7 @@ public class Main implements ClientModInitializer {
         return l.contains("render") || l.contains("extract") || l.contains("draw") || l.contains("hud");
     }
 
-    /** 从回调实参里找出图形上下文对象（类型名含 GuiGraphics / DrawContext）。 */
+    
     private static Object findRenderContext(Object[] args) {
         if (args == null || args.length == 0) return null;
         for (Object a : args) {
@@ -784,7 +795,7 @@ public class Main implements ClientModInitializer {
         return null;
     }
 
-    /** 代理回调未命中时的默认返回值。 */
+    
     private static Object defaultValue(Class<?> ret) {
         if (ret == null || ret == void.class) return null;
         if (!ret.isPrimitive()) return null;
@@ -802,10 +813,10 @@ public class Main implements ClientModInitializer {
     private static volatile boolean hudDiagDone = false;
     private static volatile boolean hudHitLogged = false;
 
-    /** 实际绘制频谱。全程反射，任何一环拿不到就降级，绝不抛到调用方导致崩溃。 */
+    
     private static void renderSpectrumHud(Object ctx, Object mc, Class<?> mcClass,
                                           Field guiField, Field screenField, Class<?> specCls) {
-        // ---- 1) 开关 ----
+        
         try {
             semmiedev.disc_jockey.Config cfg = configHolder.getConfig();
             if (cfg != null && !cfg.spectrumAlwaysVisible) {
@@ -813,14 +824,14 @@ public class Main implements ClientModInitializer {
                 Object screen = screenField.get(gui);
                 if (screen == null || !screen.getClass().getName().contains("DiscJockeyScreen")) return;
             }
-        } catch (Throwable ignored) { /* 读不到就当作始终显示 */ }
+        } catch (Throwable ignored) {  }
 
-        // ---- 2) 是否在播放 ----
+        
         if (!SONG_PLAYER.running && !PREVIEWER.running) return;
 
         StringBuilder diag = new StringBuilder();
 
-        // ---- 3) 尺寸探测（三级兜底，不再直接 return null）----
+        
         int[] size = probeSize(ctx, mc, mcClass);
         int width = size[0], height = size[1];
         diag.append("size=").append(width).append('x').append(height);
@@ -828,7 +839,7 @@ public class Main implements ClientModInitializer {
 
         int bottomY = height - 75;
 
-        // ---- 4) 取 manager（多候选）----
+        
         Object manager = null;
         for (String mn : new String[]{"getCurrent", "get", "instance", "getCurrentRenderer"}) {
             try {
@@ -839,7 +850,7 @@ public class Main implements ClientModInitializer {
             } catch (Throwable ignored) {}
         }
 
-        // ---- 5) render 宽松匹配（可赋值，不用精确类型）----
+        
         Method renderMethod = null;
         Object[] renderArgs = null;
         if (manager != null) {
@@ -855,7 +866,7 @@ public class Main implements ClientModInitializer {
                 } else if (ps.length == 1) {
                     renderMethod = m;
                     renderArgs = new Object[]{ctx};
-                    break;  // 1 参优先度低，但先记下，继续找 6 参
+                    break;  
                 } else if (renderMethod == null) {
                     renderMethod = m;
                     renderArgs = new Object[]{ctx};
@@ -876,7 +887,7 @@ public class Main implements ClientModInitializer {
             diag.append(" | 未找到render");
         }
 
-        // ---- 6) 最后兜底：自己画柱子，保证至少看得见 ----
+        
         if (drawFallbackBars(ctx, width, height, bottomY)) {
             diag.append(" | 自绘兜底OK");
         } else {
@@ -892,9 +903,9 @@ public class Main implements ClientModInitializer {
         }
     }
 
-    /** 从 ctx / Window 探测 GUI 宽高。三级兜底。 */
+    
     private static int[] probeSize(Object ctx, Object mc, Class<?> mcClass) {
-        // ① ctx 上的方法
+        
         if (ctx != null) {
             Integer w = null, h = null;
             for (String[] pair : new String[][]{{"guiWidth", "guiHeight"},
@@ -908,7 +919,7 @@ public class Main implements ClientModInitializer {
                     if (w != null && h != null && w > 0 && h > 0) return new int[]{w, h};
                 } catch (Throwable ignored) {}
             }
-            // ② ctx 上的字段
+            
             for (String[] pair : new String[][]{{"guiWidth", "guiHeight"}, {"width", "height"}}) {
                 try {
                     Field fw = ctx.getClass().getDeclaredField(pair[0]);
@@ -919,7 +930,7 @@ public class Main implements ClientModInitializer {
                 } catch (Throwable ignored) {}
             }
         }
-        // ③ Window
+        
         try {
             Object window = mcClass.getMethod("getWindow").invoke(mc);
             if (window != null) {
@@ -937,7 +948,7 @@ public class Main implements ClientModInitializer {
         return new int[]{0, 0};
     }
 
-    /** 找不到 SpectrumRendererManager.render 时的自绘兜底：用 fill 画柱状条。 */
+    
     private static boolean drawFallbackBars(Object ctx, int width, int height, int bottomY) {
         if (ctx == null) return false;
         Method fill = null;
@@ -973,5 +984,135 @@ public class Main implements ClientModInitializer {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    
+    private static int djRefundCooldown = 0;
+    public static void refundProjectorIfDisabled(net.minecraft.client.Minecraft client) {
+        if (client == null) return;
+        boolean on = config != null && config.enableJukeboxProjectorItem;
+        if (on != djLastEnabled) {
+            djLastEnabled = on;
+            try { reloadCreativeTabs(client, on); }
+            catch (Throwable t) { System.out.println("[Disc Jockey] reload FAILED: " + t); }
+        }
+        if (on) return;
+        if (++djRefundCooldown < 20) return;
+        djRefundCooldown = 0;
+        
+        if (!client.hasSingleplayerServer()) return;
+        net.minecraft.client.server.IntegratedServer srv = client.getSingleplayerServer();
+        if (srv == null || client.player == null) return;
+        net.minecraft.server.level.ServerPlayer sp = srv.getPlayerList().getPlayer(client.player.getUUID());
+        if (sp == null) return;
+        net.minecraft.world.entity.player.Inventory inv = sp.getInventory();
+        int total = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            net.minecraft.world.item.ItemStack st = inv.getItem(i);
+            if (st.isEmpty()) continue;
+            String id = BuiltInRegistries.ITEM.getKey(st.getItem()).toString();
+            if (!id.contains("jukebox_projector")) continue;
+            total += st.getCount();
+            inv.removeItem(i, st.getCount());
+        }
+        if (total <= 0) return;
+        // DJ_FIX5: placeItemBackInInventory 需 Prediction, 改用 Container.setItem 塞入; 不调 getMaxStackSize / setCount.
+        net.minecraft.world.item.Item[] djMats = { net.minecraft.world.item.Items.NETHERITE_INGOT, net.minecraft.world.item.Items.JUKEBOX };
+        int[] djCounts = { total * 6, total * 3 };
+        for (int djM = 0; djM < 2; djM++) {
+            int djLeft = djCounts[djM];
+            net.minecraft.world.item.Item djMat = djMats[djM];
+            for (int djI = 0; djI < inv.getContainerSize() && djLeft > 0; djI++) {
+                net.minecraft.world.item.ItemStack djCur = inv.getItem(djI);
+                if (!djCur.isEmpty() && djCur.getItem() == djMat && djCur.getCount() < 64) {
+                    int djAdd = Math.min(djLeft, 64 - djCur.getCount());
+                    inv.setItem(djI, new net.minecraft.world.item.ItemStack(djMat, djCur.getCount() + djAdd));
+                    djLeft -= djAdd;
+                }
+            }
+            for (int djI = 0; djI < inv.getContainerSize() && djLeft > 0; djI++) {
+                if (inv.getItem(djI).isEmpty()) {
+                    int djAdd = Math.min(djLeft, 64);
+                    inv.setItem(djI, new net.minecraft.world.item.ItemStack(djMat, djAdd));
+                    djLeft -= djAdd;
+                }
+            }
+        }
+        sp.containerMenu.broadcastFullState();
+        System.out.println("[Disc Jockey] refunded " + total + " projector(s) on integrated server: +" + (total * 6) + " netherite_ingot, +" + (total * 3) + " jukebox");
+    }
+
+    
+    private static boolean djLastEnabled = true;
+    private static Object djTabRef = null; 
+    public static void reloadCreativeTabs(net.minecraft.client.Minecraft client, boolean on) {
+        try {
+            Object proj = null;
+            try { proj = Class.forName("semmiedev.disc_jockey.JukeboxProjectorItem").getField("INSTANCE").get(null); } catch (Throwable t) {}
+            if (proj == null) { try { Object h = Class.forName("semmiedev.disc_jockey.Main").getField("JUKEBOX_PROJECTOR_ITEM").get(null); proj = h.getClass().getMethod("get").invoke(h); } catch (Throwable t) {} }
+            if (proj == null) { try { proj = Class.forName("semmiedev.disc_jockey.Main").getField("JUKEBOX_PROJECTOR").get(null); } catch (Throwable t) {} }
+            net.minecraft.world.item.ItemStack addStack = null;
+            if (on && semmiedev.disc_jockey.JukeboxProjectorItem.INSTANCE != null) {
+                addStack = new net.minecraft.world.item.ItemStack(semmiedev.disc_jockey.JukeboxProjectorItem.INSTANCE);
+            } 
+            Object reg = null;
+            String regField = "none";
+            for (java.lang.reflect.Field f : BuiltInRegistries.class.getDeclaredFields()) {
+                if (f.getName().toUpperCase().contains("CREATIVE")) { try { f.setAccessible(true); reg = f.get(null); regField = f.getName(); } catch (Throwable t) {} break; }
+            }
+            int changed = 0;
+            if (reg != null) {
+                java.lang.reflect.Method itM = null;
+                for (java.lang.reflect.Method m : reg.getClass().getMethods()) { if (m.getName().equals("iterator") && m.getParameterCount() == 0) { itM = m; break; } }
+                if (itM != null) {
+                    java.util.Iterator<?> tabs = (java.util.Iterator<?>) itM.invoke(reg);
+                    while (tabs.hasNext()) {
+                        Object tab = tabs.next();
+                        for (java.lang.reflect.Field f : tab.getClass().getDeclaredFields()) {
+                            if (!f.getName().toLowerCase().contains("displayitems")) continue;
+                            try {
+                                f.setAccessible(true);
+                                Object col = f.get(tab);
+                                if (!(col instanceof java.util.Collection)) continue;
+                                java.util.Collection<Object> cc = (java.util.Collection<Object>) col;
+                                boolean has = false;
+                                java.util.Iterator<Object> ci = cc.iterator();
+                                while (ci.hasNext()) {
+                                    Object s = ci.next();
+                                    if (s == null) continue;
+                                    try {
+                                        Object k = BuiltInRegistries.ITEM.getKey(((net.minecraft.world.item.ItemStack) s).getItem());
+                                        if (k != null && k.toString().contains("jukebox_projector")) {
+                                            has = true;
+                                            if (!on) { try { ci.remove(); changed++; } catch (Throwable t) { System.out.println("[Disc Jockey] reload remove FAILED: " + t); } }
+                                        }
+                                    } catch (Throwable t) {}
+                                }
+                                if (!on && has) djTabRef = tab; 
+                                if (on && !has && addStack != null && tab == djTabRef) {
+                                    try { cc.add(addStack); changed++; }
+                                    catch (Throwable t) {
+                                        try { java.util.List<Object> nl = new java.util.ArrayList<Object>(cc); nl.add(addStack); f.set(tab, nl); changed++; }
+                                        catch (Throwable t2) { System.out.println("[Disc Jockey] reload add FAILED: " + t2); }
+                                    }
+                                }
+                            } catch (Throwable t) { System.out.println("[Disc Jockey] reload tab FAILED: " + t); }
+                        }
+                    }
+                }
+            }
+            // 确证名: Minecraft.setScreenAndShow(Screen), 不是 setScreen/setGuiScreen.
+            Object scr = null;
+            java.lang.reflect.Field sf = null;
+            for (Class<?> k = client.getClass(); k != null && sf == null; k = k.getSuperclass()) { try { sf = k.getDeclaredField("screen"); } catch (Throwable t) {} }
+            if (sf != null) { try { sf.setAccessible(true); scr = sf.get(client); } catch (Throwable t) {} }
+            boolean refreshed = false;
+            if (scr != null) {
+                try { client.setScreenAndShow(null); client.setScreenAndShow((net.minecraft.client.gui.screens.Screen) scr); refreshed = true; }
+                catch (Throwable t) { System.out.println("[Disc Jockey] reload screen FAILED: " + t); }
+            }
+            System.out.println("[Disc Jockey] reload: on=" + on + " proj=" + (proj != null) + " stack=" + (addStack != null) +
+                " reg=" + regField + " changed=" + changed + " djTab=" + (djTabRef != null) + " screen=" + (scr == null ? "null" : scr.getClass().getSimpleName()) + " refreshed=" + refreshed);
+        } catch (Throwable t) { System.out.println("[Disc Jockey] reload FAILED: " + t); }
     }
 }

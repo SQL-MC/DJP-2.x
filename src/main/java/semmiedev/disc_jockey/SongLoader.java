@@ -33,8 +33,8 @@ public class SongLoader {
                 File[] files = Main.songsFolder.listFiles();
                 if (files != null) {
                     for (File file : files) {
-                        // 只解析 .nbs：目录里同时放着 .lrc 歌词、.djtone.txt 等文件，
-                        // 不过滤会把它们当 NBS 读取，必然 EOFException 刷屏
+                        
+                        
                         if (!file.isFile()) continue;
                         String lowerName = file.getName().toLowerCase();
                         if (!lowerName.endsWith(".nbs")) continue;
@@ -148,7 +148,7 @@ public class SongLoader {
                 int instrumentId = reader.readByte() & 0xFF;
                 int noteIdRaw = reader.readByte() & 0xFF;
 
-                // NBS 规范：33 = Minecraft F#0
+                
                 int noteId = noteIdRaw - 33;
 
                 if (newFormat) {
@@ -157,10 +157,10 @@ public class SongLoader {
                     reader.readShort();
                 }
 
-                // 自定义乐器（instrumentId >= vanillaInstrumentCount）没有对应的
-                // NoteBlockInstrument，塞进 uniqueNotes 会误显示成竖琴，故跳过
+                
+                
                 int vc = (song.vanillaInstrumentCount > 0) ? (song.vanillaInstrumentCount & 0xFF) : 10;
-                if ((instrumentId & 0xFF) < vc || ((instrumentId & 0xFF) >= 16 && (instrumentId & 0xFF) <= 19)) { // DJ_COPPER_20
+                if ((instrumentId & 0xFF) < vc || ((instrumentId & 0xFF) >= 16 && (instrumentId & 0xFF) <= 19)) { 
                     Note note = new Note(
                             Note.fromNbs(song.formatVersion & 0xFF, instrumentId),
                             (byte) noteId
@@ -180,7 +180,7 @@ public class SongLoader {
 
         song.uniqueNotes.clear();
         song.uniqueNotes.addAll(seenNotes);
-        // NBS section 3: Layers; count is in header (song.height), not a short here.
+        
         try {
             int layerCount = song.height & 0xFFFF;
             boolean v4Layer = (song.formatVersion & 0xFF) >= 4;
@@ -204,7 +204,7 @@ public class SongLoader {
             if (ciCount > 0)
                 Main.LOGGER.info("[DJ] {} 载入 {} 个自定义乐器", song.fileName, ciCount);
         } catch (Throwable ignored) {
-            // 旧文件没有第 4 段，读不到就当没有自定义乐器，不影响加载
+            
         }
 
         song.detectKeySignature();

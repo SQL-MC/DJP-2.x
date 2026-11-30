@@ -16,22 +16,21 @@ public final class DiscJockeyCreativeTab {
             BuiltInRegistries.CREATIVE_MODE_TAB.key(),
             Identifier.fromNamespaceAndPath("disc_jockey", "dj_tab"));
 
-    // ⚠️ 关键：用 displayItems 直接塞，不碰 CreativeModeTabEvents
+    
     public static final CreativeModeTab TAB = Registry.register(
             BuiltInRegistries.CREATIVE_MODE_TAB, KEY,
             FabricCreativeModeTab.builder()
                     .title(Component.translatable("creativeTab.disc_jockey"))
-                    .icon(() -> new ItemStack(JukeboxProjectorItem.INSTANCE))
+                    .icon(() -> (semmiedev.disc_jockey.Main.config != null && semmiedev.disc_jockey.Main.config.enableJukeboxProjectorItem && JukeboxProjectorItem.INSTANCE != null) ? new ItemStack(JukeboxProjectorItem.INSTANCE) : ItemStack.EMPTY)
                     .displayItems((params, output) -> {
-                        if (JukeboxProjectorItem.INSTANCE != null) {
-                            output.accept(JukeboxProjectorItem.INSTANCE);
-                        }
-                    })
+                            if (semmiedev.disc_jockey.Main.config == null || !semmiedev.disc_jockey.Main.config.enableJukeboxProjectorItem) return;
+                            if (JukeboxProjectorItem.INSTANCE != null) output.accept(JukeboxProjectorItem.INSTANCE);
+                        })
                     .build());
 
-    // 空壳也行，但保留“触碰TAB”确保静态初始化执行
+    
     public static void register() {
-        CreativeModeTab _ = TAB; // 强制触发静态注册
+        CreativeModeTab _ = TAB; 
         System.out.println("[Disc Jockey] 创造页Tab已注册, INSTANCE=" + JukeboxProjectorItem.INSTANCE);
     }
 

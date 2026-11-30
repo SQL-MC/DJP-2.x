@@ -1,6 +1,6 @@
 package semmiedev.disc_jockey.gui.screen;
-// DJ_GUI23
-// DJ_GUI9
+
+
 
 import semmiedev.disc_jockey.gui.screen.spectrum.SpectrumRendererManager;
 import me.shedaniel.autoconfig.AutoConfigClient;
@@ -39,6 +39,21 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 public class DiscJockeyScreen extends Screen {
+
+    // DJ_GUI47: global play/preview survives closing the GUI. Keep transport
+    
+    private static boolean djRun47(Object obj) {
+        if (obj == null) return false;
+        try {
+            java.lang.reflect.Field f = obj.getClass().getField("running");
+            return f.getBoolean(obj);
+        } catch (Throwable ignored) { return false; }
+    }
+    private static boolean djTransport47() {
+        try { if (djRun47(Main.PREVIEWER)) return true; } catch (Throwable ignored) {}
+        try { return djRun47(Main.SONG_PLAYER); } catch (Throwable ignored) {}
+        return false;
+    }
     
     public SongListWidget getSongListWidget() {
             return songListWidget;
@@ -161,7 +176,7 @@ public class DiscJockeyScreen extends Screen {
             minecraft.execute(() -> awaitSongReload());
             return;
         }
-        markSongsDirty();   // 走 tick() 的重建分支：带搜索过滤 + 收藏置顶 + 绑定 songListWidget
+        markSongsDirty();   
     }
 
     
@@ -220,21 +235,21 @@ public class DiscJockeyScreen extends Screen {
     
     private static final Integer[] TRANSPOSE_VALUES = { -12, -6, -3, 0, 3, 6, 12 };
 
-    /** 配置界面：true = 跳过 Cloth Config，直接用内置界面（26.4 排障用） */
-    private static final boolean FORCE_FALLBACK_CONFIG_SCREEN = false;
+    
+    private static final boolean FORCE_FALLBACK_CONFIG_SCREEN = true; 
 
-    // ---- 全局播放（playsound 广播）----
-    /** 每 tick 最多发送的音效命令数，避免服务器命令洪水 */
+    
+    
     private static final int MAX_GLOBAL_SOUNDS_PER_TICK = 6;
-    /** 广播音量（>1 放大，保证全服听清） */
+    
     private static final float GLOBAL_VOLUME = 2.0F;
-    /** 全局广播时临时关闭服务器命令反馈（聊天栏不再刷 playsound 回显） */
+    
     private static final boolean GLOBAL_MUTE_FEEDBACK = true;
-    /** 广播结束后把 send_command_feedback 恢复成什么（服务器默认 true） */
+    
     private static final boolean GLOBAL_FEEDBACK_RESTORE = true;
-    /** 聊天提示等级：0=完全不提示 1=仅错误 2=错误+开始/停止 3=全部 */
+    
     private static final int GLOBAL_CHAT_LEVEL = 0;
-    /** NBS 乐器 id → 音符盒音效，顺序与 Note.NBS_V4 一致 */
+    
     private static final String[] NOTE_SOUND = {
             "minecraft:block.note_block.harp",
             "minecraft:block.note_block.bass",
@@ -253,67 +268,63 @@ public class DiscJockeyScreen extends Screen {
             "minecraft:block.note_block.banjo",
             "minecraft:block.note_block.pling"
     };
-    /** 频谱柱数（与 Main.SMOOTHER 输出一致） */
+    
     private static final int SPECTRUM_BINS = 16;
 
     private CycleBtn<Float> speedButton;
     private Button refreshSongsButton;
     private CycleBtn<Integer> transposeButton;
 
-    // ---- 全局播放（static：退出菜单后广播继续，重新打开界面仍可停止）----
+    
     private Button globalPlayButton;
     private static volatile boolean globalFeedbackMuted = false;
     private static volatile boolean globalPlaying = false;
     private static Thread globalPlayThread = null;
-    /** 正在广播的歌曲名（跨界面实例保留，重新打开界面时用于提示） */
+    
     private static String globalPlaySongName = null;
     private static volatile Song globalPlaySong = null;
 
-    // ==================== 全局播放频谱（自算 + 推送官方双路） ====================
-    //
-    // 为什么改成自算：官方链路依赖 onNotePlayed(...) 的真实签名与内部过滤，
-    // 反射一旦没命中就全盘静默失败（表现为 GUI 内外都不显示）。自算不依赖
-    // 任何官方方法签名，一定能显示；算完再把结果推给官方实例，驱动 HUD。
-    //
-    // GUI 内（DJ 界面）：直接读 globalLevels
-    // HUD（始终显示）：把 globalLevels 写进官方实例的 float[16] 字段
+    
+    
+    
+    
+    
+    
+    
+    
 
-    /**
-     * 单音符峰值能量，直接写进官方 previewPeaks（绕过官方常量 PEAK_ENERGY=0.5）。
-     * 官方预览是固定 0.5（经 OUTPUT_BOOST 1.14514 后最高 0.573，且每根一样高）。
-     * 这里默认 0.85 → 柱高约 0.97，比预览更饱满；嫌高改 0.6，嫌矮改 1.0。
-     */
+    
     private static final float  GLOBAL_PEAK_ENERGY   = 0.85F;
-    /** 力度带来的高度起伏（0=每根一样高，0.35=有明显层次）。治「生硬/太平」 */
+    
     private static final float  GLOBAL_VELOCITY_VAR  = 0.35F;
-    /** 每秒残余比例：官方每 tick×0.6、每秒 20 tick → 0.6^20。帧率无关 */
+    
     private static final double GLOBAL_DECAY_PER_SEC = Math.pow(0.6D, 20.0D);
-    /** 回落速度：1.0=与官方预览一致，0.6=更慢更拖尾，1.5=更快 */
+    
     private static final float  GLOBAL_FALL_SPEED    = 1.0F;
-    /** 上升柔和度（0..1）。越小柱子升起越软，越大越硬 */
+    
     private static final float  GLOBAL_ATTACK        = 0.45F;
-    /** 邻带泄漏：让柱子有宽度，不再是一根孤立的针 */
+    
     private static final float  GLOBAL_SPILL_1       = 0.28F;
     private static final float  GLOBAL_SPILL_2       = 0.10F;
-    /** band 映射：0=官方取模（与预览一致） 1=对数频率（低音左、高音右） */
+    
     private static final int    GLOBAL_BAND_MODE     = 0;
-    /** 诊断：打印频谱链路是否激活（排查用，正常关掉） */
+    
     private static final boolean GLOBAL_SPECTRUM_DEBUG = false;
-    /** 是否把自算结果推给官方实例（驱动 HUD 的「始终显示」） */
+    
     private static final boolean GLOBAL_FEED_HUD     = true;
-    /** 官方实例查找失败后的重试间隔（毫秒）。不再一次性判死 */
+    
     private static final long   SPECTRUM_RETRY_MS    = 2000L;
 
     private static volatile boolean globalSpectrumActive = false;
-    /** 显示值（平滑后） */
+    
     private static final float[] globalLevels = new float[SPECTRUM_BINS];
-    /** 目标值（音符注入，取 max，每帧随衰减回落） */
+    
     private static final float[] globalTarget = new float[SPECTRUM_BINS];
     private static volatile long globalLastTickNanos = 0L;
-    /** 官方 SpectrumVisualizer 实例（来自 Main.SPECTRUM） */
+    
     private static volatile Object cachedSpectrum = null;
     private static volatile long lastSpectrumLookupMs = 0L;
-    /** 驱动频谱推进的守护线程：界面关掉后 HUD 仍要动 */
+    
     private static Thread globalSpectrumThread = null;
     private static final Object LEVEL_LOCK = new Object();
 
@@ -364,10 +375,10 @@ public class DiscJockeyScreen extends Screen {
 
 
 
-    // ==================== DJ_GUI2 通用控件状态 ====================
+    
     // 26.3 的 active/visible 是 public，26.4 改成 protected；
-    // 26.3 用官方 CycleButton，26.4 用自定义 CycleBtn（有 .button()）。
-    // 以下全部走反射，不依赖字段可见性、不依赖按钮具体类型，四个分支同一份代码。
+    
+    
     private static Object djStaticField(String n) {
         try {
             java.lang.reflect.Field f = Main.class.getDeclaredField(n);
@@ -412,17 +423,17 @@ public class DiscJockeyScreen extends Screen {
         } catch (Throwable ignored) {}
     }
 
-    /** 每帧由 refreshOffsetDisplay() 带动；未选中 / 未播放 / 无歌词时统一置灰，面板统一显隐。 */
+    
     private void djRefreshControls() {
         Object sel = null;
         try { sel = songListWidget.getClass().getMethod("getSelected").invoke(songListWidget); }
         catch (Throwable ignored) {}
-        // DJ_GUI5: one authoritative selection. AbstractSelectionList.replaceEntries()
+        
         // clears the widget's internal selected reference but NOT SongEntry.selected,
-        // which is a persistent flag on the global SongLoader.SONGS list. That mismatch
-        // leaves stale white frames that cannot be clicked, and allows two frames at once.
-        // Self-heal: if the widget lost its reference but exactly one entry is flagged,
-        // restore it; then clear every other flag and keep only the real selection.
+        
+        
+        
+        
         try {
             SongListWidget.SongEntry djFlagged = null;
             int djFlagCount = 0;
@@ -450,18 +461,18 @@ public class DiscJockeyScreen extends Screen {
         boolean previewing = djBoolField(pv, "running");
         boolean hasLyrics = cur != null && djObjField(cur, "lyrics") != null;
 
-        // 依赖「已选中」
-        djSet(playButton, "active", hasSong || playing);
-        djSet(previewButton, "active", hasSong || previewing);
+        
+        djSet(playButton, "active", hasSong || playing || djTransport47());
+        djSet(previewButton, "active", hasSong || previewing || djTransport47());
         djSet(editButton, "active", hasSong);
         djSet(exportMidiButton, "active", hasSong);
         djSet(exportWavButton, "active", hasSong && !djWavExporting);
         djSet(globalPlayButton, "active", hasSong || djBoolField(this, "globalPlaying"));
-        // 依赖「正在播放」
+        
         djSet(playPauseButton, "active", playing || songNoteCount(Main.PREVIEWER.getInstance().getSong()) > 0);
-        djSet(stopButton, "active", playing || songNoteCount(Main.PREVIEWER.getInstance().getSong()) > 0);
+        djSet(stopButton, "active", playing || songNoteCount(Main.PREVIEWER.getInstance().getSong()) > 0 || djTransport47());
 
-        // 歌词面板
+        
         djSet(lyricsToggleButton, "visible", djLyricsOpen);
         djSet(lyricsOutputButton, "visible", djLyricsOpen);
         djSet(lyricsOffsetMinusButton, "visible", djLyricsOpen);
@@ -477,7 +488,7 @@ public class DiscJockeyScreen extends Screen {
             } catch (Throwable ignored) {}
         }
 
-        // 工具面板
+        
         djSet(downloadNbsButton, "visible", djToolsOpen);
         djSet(exportWavButton, "visible", djToolsOpen);
         djSet(exportMidiButton, "visible", djToolsOpen);
@@ -754,7 +765,7 @@ public class DiscJockeyScreen extends Screen {
                         return;
                     }
                     SongLoader.loadSongs();
-                    markSongsDirty();   // 触发 tick() 重建列表，否则界面仍显示旧列表
+                    markSongsDirty();   
                     minecraft.gui.chatListener().handleSystemMessage(
                             Component.translatable(Main.MOD_ID + ".screen.refresh_songs.done"), false);
                 })
@@ -864,7 +875,7 @@ public class DiscJockeyScreen extends Screen {
                     }
                     openScreenSafe(new NoteBlockEditScreen(DiscJockeyScreen.this, e.song));
                 }
-        ).pos(10, 5).size(60, 20).build();   // ← 左上角，位置不变
+        ).pos(10, 5).size(60, 20).build();   
         addRenderableWidget(editButton);
         
         try {
@@ -878,7 +889,7 @@ public class DiscJockeyScreen extends Screen {
         }
         if (this.spectrumStyleButton != null) addRenderableWidget(this.spectrumStyleButton.button());
 
-        // ★ 全局播放：管理员权限 playsound 广播给全服（位于变调按钮左侧）
+        
         globalPlayButton = Button.builder(
                 Component.translatable(Main.MOD_ID + ".screen.global_play"),
                 b -> toggleGlobalPlay()
@@ -986,11 +997,11 @@ public class DiscJockeyScreen extends Screen {
         midiPathHint.setTooltip(Tooltip.create(Component.literal(fullPath)));
         addRenderableWidget(midiPathHint);
 
-        // DJ_GUI2: 两个折叠开关（不挪动任何原有坐标）
+        
         djLyricsPanelButton = Button.builder(
                 Component.translatable(djLyricsOpen ? "disc_jockey.screen.lyrics.panel.open2" : "disc_jockey.screen.lyrics.panel.open"),
                 b -> { djLyricsOpen = !djLyricsOpen; djRefreshControls(); })
-                .bounds(lx, ly - 22, 60, 20).build();   // DJ_GUI6: panel toggle directly above lyrics toggle
+                .bounds(lx, ly - 22, 60, 20).build();   
         addRenderableWidget(djLyricsPanelButton);
         djToolsPanelButton = Button.builder(
                 Component.translatable(djToolsOpen ? "disc_jockey.screen.tools.panel.open2" : "disc_jockey.screen.tools.panel.open"),
@@ -1000,13 +1011,7 @@ public class DiscJockeyScreen extends Screen {
         djRefreshControls();
     }
 
-    /**
-     * Fabric 原版入口：me.shedaniel.autoconfig.AutoConfigClient
-     * 原文件顶部 import 的就是它，重构时不能丢。
-     * Cloth Config 各版本方法签名不统一，这里枚举静态方法做通用适配：
-     *   参数：(Class) / (Screen) / (Class,Screen) / (Screen,Class) / ()
-     *   返回：Screen / Optional<Screen> / Supplier<Screen>
-     */
+    
     private boolean tryAutoConfigClient(Class<?> screenCls) {
         try {
             Class<?> cls = Class.forName("me.shedaniel.autoconfig.AutoConfigClient");
@@ -1059,7 +1064,7 @@ public class DiscJockeyScreen extends Screen {
         return false;
     }
 
-    /** 返回值适配：Screen / Optional<Screen> / Supplier / Provider */
+    
     private static net.minecraft.client.gui.screens.Screen unwrapScreen(Object r) {
         if (r == null) return null;
         if (r instanceof net.minecraft.client.gui.screens.Screen s) return s;
@@ -1081,38 +1086,23 @@ public class DiscJockeyScreen extends Screen {
         return null;
     }
 
-    // ==================== 配置界面（Fabric 版） ====================
+    
 
-    /**
-     * 打开配置界面 —— Fabric 版。
-     *
-     * 为什么走反射：Fabric 侧 Main 没有 openConfigScreen(Screen)，
-     * 直接调用会「找不到符号」编译失败；Fabric 的配置界面由
-     * Cloth Config 的 AutoConfig 提供。
-     *
-     * 探测顺序（Cloth Config 优先）：
-     *   1) AutoConfig.getConfigScreen(Config, 父界面)  ← Fabric 主用
-     *   2) Main.openConfigScreen(Screen)               ← 兜底，Fabric 无此方法会自动跳过
-     *   3) Main.openConfigScreen(Minecraft, Screen)
-     *   4) Main.openConfigScreen()
-     *   5) 自建 ConfigScreen 类
-     *
-     * 全部走反射：某个方法 / 类在不在都不影响编译。
-     */
+    
     private void openConfigScreenCompat() {
         Class<?> screenCls = net.minecraft.client.gui.screens.Screen.class;
 
-        // -1) 排障开关：Cloth Config 在 26.4 上失效时改 true，直接用内置界面
+        
         if (FORCE_FALLBACK_CONFIG_SCREEN) {
             Main.LOGGER.info("[DJ] 配置界面：强制使用内置界面（FORCE_FALLBACK_CONFIG_SCREEN=true）");
             dispatchScreen(new FallbackConfigScreen(this));
             return;
         }
 
-        // 0) Fabric 原版入口：AutoConfigClient（原文件 import 的就是它）
+        
         if (tryAutoConfigClient(screenCls)) return;
 
-        // 4) Fabric：Cloth Config 的 AutoConfig.getConfigScreen(Class, Screen)
+        
         try {
             Class<?> autoConfig = Class.forName("me.shedaniel.autoconfig.AutoConfig");
             Class<?> cfgCls = (Main.configHolder != null)
@@ -1129,7 +1119,7 @@ public class DiscJockeyScreen extends Screen {
             }
         } catch (Throwable ignored) {}
 
-        // 1) NeoForge：Main.openConfigScreen(Screen)
+        
         try {
             java.lang.reflect.Method m = Main.class.getMethod("openConfigScreen", screenCls);
             Object r = m.invoke(null, this);
@@ -1139,7 +1129,7 @@ public class DiscJockeyScreen extends Screen {
             }
         } catch (Throwable ignored) {}
 
-        // 2) Main.openConfigScreen(Minecraft, Screen)
+        
         try {
             java.lang.reflect.Method m = Main.class.getMethod(
                     "openConfigScreen", net.minecraft.client.Minecraft.class, screenCls);
@@ -1150,7 +1140,7 @@ public class DiscJockeyScreen extends Screen {
             }
         } catch (Throwable ignored) {}
 
-        // 3) Main.openConfigScreen() 无参
+        
         try {
             java.lang.reflect.Method m = Main.class.getMethod("openConfigScreen");
             Object r = m.invoke(null);
@@ -1160,7 +1150,7 @@ public class DiscJockeyScreen extends Screen {
             }
         } catch (Throwable ignored) {}
 
-        // 5) 兜底：自己找 ConfigScreen 类（构造器接收父界面）
+        
         for (String cn : new String[]{
                 "semmiedev.disc_jockey.gui.screen.ConfigScreen",
                 "semmiedev.disc_jockey.gui.ConfigScreen",
@@ -1176,27 +1166,17 @@ public class DiscJockeyScreen extends Screen {
             } catch (Throwable ignored) {}
         }
 
-        // 6) 最后兜底：内置配置界面（不用 Cloth Config，26.4 也能开）
+        
         Main.LOGGER.warn("[DJ] 配置界面：Cloth Config 入口不可用，改用内置配置界面");
         dispatchScreen(new FallbackConfigScreen(this));
     }
 
-    /**
-     * 通用界面派发（★ 不依赖任何具体方法名，26.3 / 26.4 通吃）。
-     *
-     * 26.3 → Minecraft.setScreen(Screen) 存在，直接命中。
-     * 26.4 → 该方法被改名/改签名（日志证据：setScreen 全部失败：null），
-     *        这里通过遍历 Minecraft 的公开方法自动找出新的派发入口，
-     *        因此无论 Mojang 改成什么名字都能命中，不会再出现"全部失败"。
-     *
-     * 策略：先按语义优先级试已知名字，再兜底试任何"单参 + 能接受 Screen"的方法。
-     * 全程 try-catch，单个候选失败不影响后续尝试。
-     */
+    
     private static boolean dispatchScreenGeneric(Object mc, Object screen) {
         if (mc == null || screen == null) return false;
         Class<?> screenCls = screen.getClass();
 
-        // 诊断：始终打印一次候选派发方法，便于定位 26.4 的真实入口名
+        
         if (dispatchDiagnostic.get() == null) {
             String d = dumpScreenDispatchCandidates(mc);
             dispatchDiagnostic.set(d == null ? "" : d);
@@ -1223,18 +1203,15 @@ public class DiscJockeyScreen extends Screen {
         }
 
         // ② 兜底：不再盲试"任何单参方法"（曾命中只写字段不 init 的方法，导致控件为 null 崩溃）。
-        //    改为直接写 screen 字段并手动补 init，保证控件一定被构建。
+        
         return forceSetScreenField(mc, screen);
     }
 
-    /** 只打印一次，避免刷屏 */
+    
     private static final java.util.concurrent.atomic.AtomicReference<String> dispatchDiagnostic =
             new java.util.concurrent.atomic.AtomicReference<String>();
 
-    /**
-     * 直接写 screen 字段 + 手动构建控件（最后兜底）。
-     * 必须补 init/rebuildWidgets，否则控件为 null，tick() 会 NPE。
-     */
+    
     private static boolean forceSetScreenField(Object mc, Object screen) {
         Class<?> sc = net.minecraft.client.gui.screens.Screen.class;
         Class<?> c = mc.getClass();
@@ -1264,22 +1241,16 @@ public class DiscJockeyScreen extends Screen {
     }
 
 
-    /**
-     * 安全开界面：优先走 Main.openScreenOnNextTick（跨帧队列，根治偶发打不开），
-     * 再走泛化派发（自动适配 26.3/26.4），最后回退 Main.setScreenCompatStatic。
-     */
+    
     private void openScreenSafe(net.minecraft.client.gui.screens.Screen s) {
         dispatchScreen(s);
     }
 
-    /**
-     * 静态界面派发（供内部类 / 静态上下文使用）。
-     * 顺序：跨帧队列 → 泛化派发（自动适配 26.3/26.4）→ setScreenCompatStatic 回退。
-     */
+    
     private static void dispatchScreen(net.minecraft.client.gui.screens.Screen s) {
         if (s == null) return;
 
-        // 1) 跨帧队列（最稳，且能治偶发打不开）
+        
         try {
             java.lang.reflect.Method m =
                     Main.class.getMethod("openScreenOnNextTick",
@@ -1288,27 +1259,19 @@ public class DiscJockeyScreen extends Screen {
             return;
         } catch (Throwable ignored) {}
 
-        // 2) 泛化派发：26.3 命中 setScreen，26.4 自动找新名字
+        
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && dispatchScreenGeneric(mc, s)) return;
 
-        // 3) 最后回退（26.3 一定能成，26.4 可能失败）
+        
         try {
             Main.setScreenCompatStatic(mc, s);
         } catch (Throwable ignored) {}
     }
 
-    // ==================== 内置配置界面（不依赖 Cloth Config） ====================
+    
 
-    /**
-     * 兜底配置界面 —— 纯原版控件 + 反射遍历 Config 字段自动生成。
-     *
-     * 为什么需要它：日志里的 Cloth Config 是 26.3.159，为 MC 26.3 构建。
-     * 26.4 改了 Screen / 渲染 API，Cloth Config 自身的界面创建会失败
-     * （我们自己代码就因同类问题连崩了 INWORLD_MENU_LIST_BACKGROUND、
-     * RenderPipelines.GUI_TEXTURED、AbstractWidget.visible 等多处）。
-     * 这个界面只用 Button + 反射，不碰任何第三方配置库，26.4 上一定能开。
-     */
+    
     public static final class FallbackConfigScreen extends Screen {
 
         private final Screen parent;
@@ -1384,7 +1347,7 @@ public class DiscJockeyScreen extends Screen {
             layout();
         }
 
-        /** 布局 + 刷新按钮文字（滚动 / 改值后都要调） */
+        
         private void layout() {
             int w = Math.min(320, Math.max(120, width - 40));
             int x = (width - w) / 2;
@@ -1419,9 +1382,9 @@ public class DiscJockeyScreen extends Screen {
                     .append(Component.literal(val));
         }
 
-        // ---------------- 本地化（按 Cloth Config 的键名规范） ----------------
+        
 
-        /** 该翻译键是否真的存在（缺失时 getString() 会原样返回键名） */
+        
         private static boolean hasKey(String key) {
             if (key == null || key.isEmpty()) return false;
             try {
@@ -1432,13 +1395,13 @@ public class DiscJockeyScreen extends Screen {
             }
         }
 
-        /** 翻译键存在则返回可翻译组件，否则回退字面量 */
+        
         private static Component tr(String key, String fallback) {
             if (hasKey(key)) return Component.translatable(key);
             return Component.literal(fallback);
         }
 
-        /** 配置界面标题 */
+        
         private static Component configTitle() {
             String[] ks = {
                     "text.autoconfig." + Main.MOD_ID + ".title",
@@ -1450,7 +1413,7 @@ public class DiscJockeyScreen extends Screen {
             return Component.translatable("disc_jockey.lit.8b327d6b13");
         }
 
-        /** 字段显示名：优先 text.autoconfig.<modid>.option.<字段名> */
+        
         private static Component fieldName(java.lang.reflect.Field f) {
             String n = f.getName();
             String[] ps = {
@@ -1464,7 +1427,7 @@ public class DiscJockeyScreen extends Screen {
             return Component.literal(n);
         }
 
-        /** 布尔值显示名：cloth-config 键 → 原版 gui.yes/gui.no → 字面量 */
+        
         private static String boolLabel(boolean v) {
             String[] ks = {
                     "text.cloth-config." + (v ? "true" : "false"),
@@ -1476,7 +1439,7 @@ public class DiscJockeyScreen extends Screen {
             return v ? "true" : "false";
         }
 
-        /** 枚举值显示名：优先 text.autoconfig.<modid>.option.<字段>.<常量名>，回退 enum 的 toString() */
+        
         private static String enumLabel(java.lang.reflect.Field f, Enum<?> e) {
             String n = f.getName();
             String[] ps = {
@@ -1490,7 +1453,7 @@ public class DiscJockeyScreen extends Screen {
             return String.valueOf(e);
         }
 
-        /** 悬浮说明：支持 @Tooltip 单行 与 @Tooltip[0..n] 多行 */
+        
         private static Tooltip fieldTooltip(java.lang.reflect.Field f) {
             String n = f.getName();
             String[] ps = {
@@ -1516,7 +1479,7 @@ public class DiscJockeyScreen extends Screen {
             return null;
         }
 
-        /** 非用户可选项：跳过（含 @ConfigEntry.Gui.Excluded 标注的） */
+        
         private static boolean isExcludedField(java.lang.reflect.Field f) {
             String n = f.getName();
             if ("configVersion".equals(n) || "favorites".equals(n) || "modrinthProjectId".equals(n)) return true;
@@ -1529,7 +1492,7 @@ public class DiscJockeyScreen extends Screen {
             return false;
         }
 
-        /** 点击一行：boolean 取反 / 数字循环候选 / enum 轮转 */
+        
         private void cycleField(int idx) {
             if (cfg == null || idx < 0 || idx >= fields.size()) return;
             java.lang.reflect.Field f = fields.get(idx);
@@ -1620,9 +1583,9 @@ public class DiscJockeyScreen extends Screen {
         }
     }
 
-    // ==================== 全局播放（playsound 广播） ====================
+    
 
-    /** 点击：正在播则停止，否则对选中歌曲开始广播 */
+    
     private void toggleGlobalPlay() {
         if (globalPlaying) { stopGlobalPlay(); return; }
 
@@ -1638,11 +1601,11 @@ public class DiscJockeyScreen extends Screen {
         startGlobalPlay(e.song);
     }
 
-    /** 按 tick 时间轴向全服发送 playsound（static：界面关闭后线程继续存活） */
+    
     private static void startGlobalPlay(Song song) {
         stopGlobalPlay();
 
-        // 拆包并按 tick 分组（与 NoteBlockEditScreen 一致的打包格式）
+        
         java.util.Map<Integer, java.util.List<int[]>> byTick = new java.util.HashMap<>();
         long[] src = song.notes;
         int maxTick = 0;
@@ -1664,8 +1627,8 @@ public class DiscJockeyScreen extends Screen {
         // ★ 互斥：先停本地预览/播放，再激活官方频谱链路
         stopLocalPlaybackForGlobal();
         activateGlobalSpectrum();
-        forceSpectrumGateOpen();       // ★ 无条件：即使空 Song 注入失败，也直接开闸门字段
-        startGlobalSpectrumThread();   // ★ 无条件启动：官方链路没打通时 GUI 内也一定有频谱
+        forceSpectrumGateOpen();       
+        startGlobalSpectrumThread();   
 
         final int   fMax      = maxTick;
         final float speed     = Math.max(0.25F, getCurrentSpeed());
@@ -1676,7 +1639,7 @@ public class DiscJockeyScreen extends Screen {
         String name = (song.displayName != null) ? song.displayName : song.fileName;
         globalPlaySongName = name;
         globalPlaySong = song;
-        muteCommandFeedback();   // ★ 先关服务器命令反馈，杜绝 playsound 回显刷屏
+        muteCommandFeedback();   
         globalChat(2, "§a[DiscJockey] 开始全局广播：" + name + "（需要管理员权限）");
         globalChat(3, "§7[DiscJockey] 关闭菜单不会停止广播；重新打开 DJ 界面点同一按钮即可停止");
 
@@ -1687,11 +1650,11 @@ public class DiscJockeyScreen extends Screen {
                     java.util.List<int[]> at = byTick.get(t);
                     if (at != null) {
                         int sent = 0;
-                        int transpose = Main.SONG_PLAYER.transpose;   // ★ 实时跟随界面变调
+                        int transpose = Main.SONG_PLAYER.transpose;   
                         for (int[] n : at) {
                             if (sent++ >= MAX_GLOBAL_SOUNDS_PER_TICK) break;
                             int noteId = n[1] + transpose;
-                            feedSpectrum(n[0], noteId);         // ★ 走官方频谱（与 Previewer 同款）
+                            feedSpectrum(n[0], noteId);         
                             runGlobalCommand(buildPlaySound(n[0], noteId));
                         }
                     }
@@ -1715,38 +1678,26 @@ public class DiscJockeyScreen extends Screen {
 
     private static void stopGlobalPlay() {
         globalPlaying = false;
-        deactivateGlobalSpectrum();     // ★ 关闭官方频谱链路并清零
+        deactivateGlobalSpectrum();     
         if (globalPlayThread != null) {
             globalPlayThread.interrupt();
             globalPlayThread = null;
         }
         globalPlaySongName = null;
         globalPlaySong = null;
-        resetGlobalLevels();          // ★ 停止时清空频谱，避免残留柱子
-        restoreCommandFeedback();     // ★ 恢复服务器命令反馈
+        resetGlobalLevels();          
+        restoreCommandFeedback();     
         globalChat(2, "§7[DiscJockey] 已停止全局广播");
     }
-    // ---------------- 频谱驱动（全局播放专用） ----------------
+    
 
-    /**
-     * ★ 互斥第一步：启动全局广播前，先停掉本地预览与本地播放。
-     *
-     * 三套发声（Previewer 本地播音 / SongPlayer 敲音符盒 / 全局 playsound）
-     * 原本互不相干、可以同时跑 —— 声音叠成一团，频谱也互相打架。
-     * 官方 Previewer.start() 只停了 SongPlayer，SongPlayer.start() 只停了
-     * Previewer，谁都不认识全局播放，所以必须在这里补上。
-     */
+    
     private static void stopLocalPlaybackForGlobal() {
         try { Main.PREVIEWER.stop(); } catch (Throwable ignored) {}
         try { Main.SONG_PLAYER.stop(); } catch (Throwable ignored) {}
     }
 
-    /**
-     * ★ 互斥第二步：本地播放/预览启动后，全局广播自动让位（tick() 里每帧检测）。
-     *
-     * 注意不能只看 Previewer.running —— 我们自己就把它置成了 true
-     * （用于激活频谱闸门）。必须同时判断 song != null，才算"真的在预览"。
-     */
+    
     private static void checkGlobalYieldToLocal() {
         if (!globalPlaying) return;
         try {
@@ -1761,34 +1712,11 @@ public class DiscJockeyScreen extends Screen {
         } catch (Throwable ignored) {}
     }
 
-    /**
-     * ★ 激活官方频谱链路（这是「始终显示」与「柱高」两个问题的共同钥匙）。
-     *
-     * 官方两处闸门（源码已确认，判据完全相同）：
-     *   SpectrumVisualizer.tick()  : if (!songRunning && !previewRunning) return;
-     *   SpectrumDataSmoother.tick(): isPlaying = songRunning || previewRunning;
-     *                                if (!isPlaying) { smoothed[i] -= 0.15; ... return; }
-     * 其中
-     *   previewRunning = Previewer.running
-     *                 && Previewer.getInstance() != null
-     *                 && Previewer.getInstance().getSong() != null;   ← 关键
-     *
-     * 全局播放既不是本地播放也不是预览 → isPlaying=false →
-     * 平滑器每 tick 从 smoothed 里扣 0.15，三秒归零。而 HUD「始终显示」
-     * 的唯一数据源就是 Main.SMOOTHER.getSmoothedLevels()，于是：
-     *   不始终显示 = 被扣到 0；柱高太矮 = 被反复往下压。
-     *
-     * 破解：给 Previewer 塞一个【0 音符的空 Song】。
-     *   - getSong() != null  → 闸门通过，走官方完整链路（peakHold/ATTACK/DECAY/OUTPUT_BOOST）
-     *   - 0 音符             → 无论 Previewer 内部怎么检查，都不可能有任何声音
-     * 所以既打开了频谱，又不会和全局广播重声。
-     *
-     * 注：只设 running=true 是不够的（stop() 已把 song 置 null），这正是上一版失败的原因。
-     */
+    
     private static void activateGlobalSpectrum() {
         globalSpectrumActive = false;
         try {
-            Main.PREVIEWER.stop();                 // 清掉真实预览的歌
+            Main.PREVIEWER.stop();                 
             Main.SONG_PLAYER.stop();
         } catch (Throwable ignored) {}
 
@@ -1802,7 +1730,7 @@ public class DiscJockeyScreen extends Screen {
             java.lang.reflect.Field sf = findSongField(previewer.getClass());
             if (sf == null) return;
             sf.setAccessible(true);
-            sf.set(previewer, emptySong);           // getSong() != null → 闸门通过
+            sf.set(previewer, emptySong);           
 
             Previewer.running = true;
             globalSpectrumActive = true;
@@ -1815,7 +1743,7 @@ public class DiscJockeyScreen extends Screen {
         }
     }
 
-    /** 关闭频谱链路：撤掉假预览状态并清零（不留残留柱子） */
+    
     private static void deactivateGlobalSpectrum() {
         globalSpectrumActive = false;
         try {
@@ -1832,7 +1760,7 @@ public class DiscJockeyScreen extends Screen {
         resetGlobalLevels();
     }
 
-    /** 在 Previewer 实例里找 Song 类型的字段（优先字段名 song） */
+    
     private static java.lang.reflect.Field findSongField(Class<?> c0) {
         Class<?> c = c0;
         while (c != null && c != Object.class) {
@@ -1849,10 +1777,7 @@ public class DiscJockeyScreen extends Screen {
         return null;
     }
 
-    /**
-     * 造一个「0 音符」的空 Song：足以让 getSong() 返回非 null 打开频谱闸门，
-     * 但没有任何音符可播，所以绝对不会发出声音。
-     */
+    
     private static Object createEmptySong() {
         try {
             Class<?> sc = Class.forName("semmiedev.disc_jockey.Song");
@@ -1881,7 +1806,7 @@ public class DiscJockeyScreen extends Screen {
         }
     }
 
-    /** 歌曲实际音符数（用于区分「真的在预览」与「我们塞的空壳」） */
+    
     private static int songNoteCount(Object song) {
         if (song == null) return 0;
         Class<?> c = song.getClass();
@@ -1897,7 +1822,7 @@ public class DiscJockeyScreen extends Screen {
         return 0;
     }
 
-    /** 取官方 SpectrumVisualizer 实例（Main.SPECTRUM），失败则节流重试 */
+    
     private static Object getSpectrumInstance() {
         if (cachedSpectrum != null) return cachedSpectrum;
         long now = System.currentTimeMillis();
@@ -1918,8 +1843,8 @@ public class DiscJockeyScreen extends Screen {
             if (v != null) { cachedSpectrum = v; return v; }
         } catch (Throwable ignored) {}
 
-        // ★ 兜底：遍历 Main 所有静态字段，找「含长度=柱数 float[]」的对象。
-        //   频谱类的特征就是持有 float[16]，字段名完全猜错也能命中。
+        
+        
         for (java.lang.reflect.Field f : Main.class.getDeclaredFields()) {
             if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
             try {
@@ -1936,7 +1861,7 @@ public class DiscJockeyScreen extends Screen {
         return null;
     }
 
-    /** 该对象是否持有长度 = SPECTRUM_BINS 的 float[] 字段（频谱类的特征） */
+    
     private static boolean hasSpectrumArray(Object o) {
         Class<?> c = o.getClass();
         while (c != null && c != Object.class) {
@@ -1953,21 +1878,18 @@ public class DiscJockeyScreen extends Screen {
         return false;
     }
 
-    /**
-     * ★ 音符注入（自算，不依赖官方方法签名）。
-     * 主 band 取 max，邻带按比例泄漏，让柱子有宽度。
-     */
+    
     private static void feedSpectrum(int instrumentId, int noteId) {
         if (!globalPlaying) return;
         int band = bandOfNote(noteId);
         if (band < 0 || band >= SPECTRUM_BINS) return;
 
-        // 力度带来的高度起伏：不同音高给不同能量，柱子不再齐平
+        
         float vel = 0.75F + 0.25F * ((Math.abs(noteId * 37) % 100) / 100.0F);
         float energy = GLOBAL_PEAK_ENERGY * (1.0F - GLOBAL_VELOCITY_VAR + GLOBAL_VELOCITY_VAR * vel);
         if (energy > 1.0F) energy = 1.0F;
 
-        // ① 主路：直接写官方 previewPeaks（闸门已开，走官方 tick + 平滑器）
+        
         if (globalSpectrumActive) {
             float[] peaks = getPreviewPeaks();
             if (peaks != null) {
@@ -1981,7 +1903,7 @@ public class DiscJockeyScreen extends Screen {
             }
         }
 
-        // ② 兜路：自算数组（官方链路没打通时 GUI 内至少还能看到）
+        
         synchronized (LEVEL_LOCK) {
             bumpBand(band, energy);
             if (band - 1 >= 0)                  bumpBand(band - 1, energy * GLOBAL_SPILL_1);
@@ -1994,11 +1916,7 @@ public class DiscJockeyScreen extends Screen {
         if (v > peaks[i]) peaks[i] = v;
     }
 
-    /**
-     * 取官方 SpectrumVisualizer 的 previewPeaks（private float[16]）。
-     * 必须按字段名精确取 —— 类里还有 currentLevels / prevLevels 两个
-     * 同长度数组，写错了就完全没效果。
-     */
+    
     private static float[] getPreviewPeaks() {
         Object spec = getSpectrumInstance();
         if (spec == null) return null;
@@ -2017,25 +1935,22 @@ public class DiscJockeyScreen extends Screen {
 
     private static void bumpBand(int i, float v) {
         if (i < 0 || i >= SPECTRUM_BINS) return;
-        if (v > globalTarget[i]) globalTarget[i] = v;   // 只改目标值，显示值由 attack 平滑追上去
+        if (v > globalTarget[i]) globalTarget[i] = v;   
     }
 
-    /** band 映射：默认与官方 Preview 一致（取模），可选对数频率 */
+    
     private static int bandOfNote(int noteId) {
         if (GLOBAL_BAND_MODE == 0) {
             return Math.abs(noteId) % SPECTRUM_BINS;
         }
         int midi = noteId + 54;
         double freq = 440.0D * Math.pow(2.0D, (midi - 69.0D) / 12.0D);
-        double t = Math.log(freq / 27.5D) / Math.log(4186.0D / 27.5D);   // A0..C8
+        double t = Math.log(freq / 27.5D) / Math.log(4186.0D / 27.5D);   
         t = Math.max(0.0D, Math.min(1.0D, t));
         return (int) Math.round(t * (SPECTRUM_BINS - 1));
     }
 
-    /**
-     * ★ 每帧推进频谱：目标值匀速衰减，显示值 attack 上升、release 下降。
-     * 全程按真实时间归一化，30/60/120fps 观感一致。
-     */
+    
     private static void tickGlobalLevels() {
         if (!globalPlaying) return;
         long now = System.nanoTime();
@@ -2064,20 +1979,17 @@ public class DiscJockeyScreen extends Screen {
         pushLevelsToOfficial();
     }
 
-    /**
-     * ★ 把自算结果写进官方实例的 float[16] 字段，驱动 HUD「始终显示」。
-     * 不写死字段名（各版本命名不同），凡是长度等于柱数的 float[] 都写。
-     */
+    
     private static void pushLevelsToOfficial() {
         if (!GLOBAL_FEED_HUD) return;
-        // ★ 听官方配置：Config.spectrumAlwaysVisible 关掉时就不驱动 HUD
+        
         if (!isSpectrumAlwaysVisible()) return;
 
         float[] src = new float[SPECTRUM_BINS];
         synchronized (LEVEL_LOCK) { System.arraycopy(globalLevels, 0, src, 0, SPECTRUM_BINS); }
 
-        // ★ 实例找不到也要继续往下写平滑器 —— HUD 多半直接读 Main.SMOOTHER，
-        //   这里 return 掉会导致 HUD 完全不动（上一版 HUD 不显示就是这么来的）。
+        
+        
         Object spec = getSpectrumInstance();
         if (spec != null) {
         Class<?> c = spec.getClass();
@@ -2093,9 +2005,9 @@ public class DiscJockeyScreen extends Screen {
             }
             c = c.getSuperclass();
         }
-        }   // 闭合 if (spec != null)
+        }   
 
-        // 平滑器双份缓冲都写，防止只读其中一份
+        
         try {
             Object sm = Main.SMOOTHER;
             if (sm != null) {
@@ -2116,11 +2028,7 @@ public class DiscJockeyScreen extends Screen {
         } catch (Throwable ignored) {}
     }
 
-    /**
-     * ★ 读官方配置的 spectrumAlwaysVisible（Fabric: Main.config / NeoForge: Config.INSTANCE）。
-     * 全局播放的 HUD 频谱必须听这个开关：用户关了就不驱动 HUD，尊重设置。
-     * 两份 Config 都是 public boolean 实例字段，反射兼容两个平台；读不到按开启处理。
-     */
+    
     private static boolean isSpectrumAlwaysVisible() {
         try {
             Object cfg = null;
@@ -2153,10 +2061,7 @@ public class DiscJockeyScreen extends Screen {
         return true;
     }
 
-    /**
-     * 直接把频谱实例里表示「正在播放」的 boolean 字段置 true，打开官方闸门。
-     * 这样即使 Previewer 空 Song 注入失败，官方 tick()/平滑器也会走完整链路。
-     */
+    
     private static void forceSpectrumGateOpen() {
         Object spec = getSpectrumInstance();
         if (spec == null) return;
@@ -2177,17 +2082,7 @@ public class DiscJockeyScreen extends Screen {
         }
     }
 
-    /**
-     * ★ 闸门自愈（根治「第一次播放不显示、第二次才显示」）。
-     *
-     * 根因：Main.PREVIEWER.stop() 是异步的。它的后台线程可能在【我们注入空 Song
-     * 之后】才执行收尾清理（song=null / running=false），把刚打开的闸门重新关上。
-     * 第一次播放时 Previewer 线程正活跃，注入必被覆盖；第二次播放时该线程早已
-     * 退出、不再覆盖 —— 于是表现为「第一次不显示、第二次才显示」。
-     *
-     * 对策：广播期间周期性复查，发现 song 被清掉就立刻重新注入空 Song。
-     * 只在 song == null 时才重写（真实歌曲不碰，避免破坏用户自己的预览）。
-     */
+    
     private static void ensureSpectrumGate() {
         if (!globalPlaying) return;
         try {
@@ -2216,7 +2111,7 @@ public class DiscJockeyScreen extends Screen {
         }
     }
 
-    /** 启动频谱守护线程：界面关掉后 HUD 仍要动 */
+    
     private static void startGlobalSpectrumThread() {
         if (globalSpectrumThread != null && globalSpectrumThread.isAlive()) return;
         globalLastTickNanos = 0L;
@@ -2224,7 +2119,7 @@ public class DiscJockeyScreen extends Screen {
             int loop = 0;
             while (globalPlaying) {
                 try {
-                    // ★ 闸门自愈：头 12 次（约 200ms）每轮都查，之后每 ~256ms 查一次
+                    
                     if (loop < 12 || loop % 16 == 0) ensureSpectrumGate();
                     loop++;
                     tickGlobalLevels();
@@ -2238,7 +2133,7 @@ public class DiscJockeyScreen extends Screen {
         globalSpectrumThread.start();
     }
 
-    /** 停止广播时清零：自算数组 + 官方实例，两边都归零 */
+    
     private static void resetGlobalLevels() {
         synchronized (LEVEL_LOCK) {
             java.util.Arrays.fill(globalLevels, 0F);
@@ -2251,12 +2146,12 @@ public class DiscJockeyScreen extends Screen {
 
 
 
-    /** 构造命令：让每个玩家在自己位置听到 */
+    
     private static String buildPlaySound(int instrument, int noteId) {
         String overrideSound = null; if (globalPlaySong != null) { try { Object c = globalPlaySong.customInstrumentOf(instrument); if (c != null) { java.lang.reflect.Field ff = c.getClass().getDeclaredField("file"); ff.setAccessible(true); Object v = ff.get(c); if (v instanceof String) { String s = (String) v; if (!s.isEmpty() && (s.startsWith("minecraft:") || s.indexOf(58) < 0)) overrideSound = s; } } } catch (Throwable ignored) { } }
         int i = (instrument >= 0 && instrument < NOTE_SOUND.length) ? instrument : 0;
         int k = noteId;
-        while (k > 24) k -= 12;      // 八度折叠到 MC 音符盒可播区 0..24
+        while (k > 24) k -= 12;      
         while (k < 0)  k += 12;
         float pitch = (float) Math.pow(2.0D, (k - 12) / 12.0D);
         String ps = String.format(java.util.Locale.US, "%.4f", pitch);
@@ -2265,7 +2160,7 @@ public class DiscJockeyScreen extends Screen {
                 + " master @s ~ ~ ~ " + vs + " " + ps;
     }
 
-    /** 取客户端连接对象（反射兼容 26.3 方法名差异） */
+    
     private static Object getConnection() {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return null;
@@ -2287,33 +2182,33 @@ public class DiscJockeyScreen extends Screen {
         return null;
     }
 
-    /** 按 GLOBAL_CHAT_LEVEL 决定是否显示提示（0 = 完全不显示） */
+    
     private static void globalChat(int minLevel, String text) {
         if (GLOBAL_CHAT_LEVEL >= minLevel) showMsg(text);
     }
 
-    /** 关闭服务器命令反馈，避免每条 playsound 都往聊天栏回显 */
+    
     private static void muteCommandFeedback() {
         if (!GLOBAL_MUTE_FEEDBACK) return;
         runGlobalCommand("gamerule send_command_feedback false");
         globalFeedbackMuted = true;
     }
 
-    /** 恢复服务器命令反馈（在 stopGlobalPlay 里调用） */
+    
     private static void restoreCommandFeedback() {
         if (!GLOBAL_MUTE_FEEDBACK || !globalFeedbackMuted) return;
         globalFeedbackMuted = false;
         final String cmd = "gamerule send_command_feedback "
                 + (GLOBAL_FEEDBACK_RESTORE ? "true" : "false");
         runGlobalCommand(cmd);
-        // ★ 补发一次：停止瞬间可能仍有排队的命令，或首条被限流丢弃
+        
         new Thread(() -> {
             try { Thread.sleep(400); } catch (InterruptedException ignored) { return; }
             if (!globalPlaying) runGlobalCommand(cmd);
         }, "DJ-FeedbackRestore").start();
     }
 
-    /** 发送命令（反射兼容 26.3 方法名差异；绝不使用 sendChat —— 那是聊天通道） */
+    
     private static void runGlobalCommand(String cmd) {
         String c = cmd.startsWith("/") ? cmd.substring(1) : cmd;
         try {
@@ -2330,12 +2225,12 @@ public class DiscJockeyScreen extends Screen {
             }
         } catch (Throwable ignored) {}
 
-        // 兜底：本地玩家通道（connection 反射未命中时才走；command 优先于 chat）
+        
         try {
             Minecraft mcx = Minecraft.getInstance();
             net.minecraft.client.player.LocalPlayer p = (mcx == null) ? null : mcx.player;
             if (p != null) {
-                // command() 才是命令通道；chat() 会把命令文本当聊天发到聊天栏，只做最后兜底
+                
                 for (String mn : new String[]{"command", "sendCommand",
                                               "chat", "sendChatMessage"}) {
                     try {
@@ -2424,11 +2319,35 @@ public class DiscJockeyScreen extends Screen {
             );
         }
 
-        // 频谱由守护线程推进（tickGlobalLevels），界面开着读自算值，
-        // 界面关掉后同一份数据仍会被推给官方实例，HUD 继续显示
+        
+        
+                
+        try {
+            Song djLySong = (Main.SONG_PLAYER.running && Main.SONG_PLAYER.song != null)
+                    ? Main.SONG_PLAYER.song : Main.PREVIEWER.getInstance().getSong();
+            if (djLySong != null && djLySong.lyrics != null) {
+                long djLyMs = (Main.SONG_PLAYER.running && Main.SONG_PLAYER.song == djLySong)
+                        ? (long) (Main.SONG_PLAYER.getSongElapsedSeconds() * 1000.0)
+                        : (long) djLySong.ticksToMilliseconds(Main.PREVIEWER.getInstance().getTick());
+                int djLyIdx = djLySong.lyrics.indexAt(djLyMs);
+                
+                int djLyX = 10, djLyY = 155;
+                int djLyH = Math.max(72, Math.min(140, height - 90 - djLyY - 10));
+                context.fill(djLyX, djLyY, djLyX + width / 2 - 20, djLyY + djLyH, 0x66000000);
+                for (int djLyK = -1; djLyK <= 2; djLyK++) {
+                    int djLyI = djLyIdx + djLyK;
+                    if (djLyI < 0 || djLyI >= djLySong.lyrics.size()) continue;
+                    String djLyTxt = djLySong.lyrics.line(djLyI).text();
+                    if (djLyTxt == null) djLyTxt = "";
+                    context.text(font, Component.literal(djLyTxt), djLyX + 8,
+                            djLyY + 8 + 16 * (djLyK + 1),
+                            (djLyK == 0) ? 0xFFFFFFFF : 0xFF909090);
+                }
+            }
+        } catch (Throwable djLyIgnored) {}
         renderSpectrum(context, this.width, this.height);
 
-        // 广播中：在频谱上方标一行状态，退出菜单重开也能看到
+        
         if (globalPlaying) {
             String tip = "§6● 全局广播中" + (globalPlaySongName != null ? ("：" + globalPlaySongName) : "");
             context.text(font, Component.literal(tip), 12, height - 90, 0xFFFFAA00);
@@ -2436,13 +2355,9 @@ public class DiscJockeyScreen extends Screen {
     }
 
 
-    // ==================== 26.4 兼容：自建循环按钮（彻底摆脱 CycleButton） ====================
+    
 
-    /**
-     * 26.4 删掉了 CycleButton$OnValueChange：只要用 CycleButton.builder(...)，
-     * lambda 的方法描述符里就写死了这个接口名，类加载即 NoClassDefFoundError，反射救不了。
-     * 所以这里用原生 Button 自己实现循环，不触碰 CycleButton 的任何 API。
-     */
+    
     public static final class CycleBtn<T> {
         private final Button button;
         private final T[] values;
@@ -2492,10 +2407,7 @@ public class DiscJockeyScreen extends Screen {
         }
     }
 
-    /**
-     * 26.4 把 AbstractWidget 的 visible / active 改成了 protected，直接赋值会 IllegalAccessError。
-     * 走反射赋值（两个类都在 unnamed module，setAccessible 可用）。
-     */
+    
     private static void setBoolField(Object widget, String field, boolean value) {
         if (widget == null) return;
         try {
@@ -2513,16 +2425,13 @@ public class DiscJockeyScreen extends Screen {
         } catch (Throwable ignored) {}
     }
 
-    /** 关键控件是否就绪 */
+    
     private boolean widgetsReady() {
         return playPauseButton != null && songState != null
                 && timeBar != null && songTitle != null;
     }
 
-    /**
-     * 兜底构建控件：26.4 下 screen 字段可能被直接写入而未触发 init()，
-     * 导致 tick() 访问空控件崩溃。这里补一次 rebuildWidgets/init。
-     */
+    
     private void ensureWidgetsBuilt() {
         try {
             try {
@@ -2542,12 +2451,7 @@ public class DiscJockeyScreen extends Screen {
         }
     }
 
-    /**
-     * 解析列表背景纹理。
-     * 26.4 移除了 AbstractSelectionList.INWORLD_MENU_LIST_BACKGROUND 字段，
-     * 编译期直接引用会在【运行时】抛 NoSuchFieldError 并崩溃（即使能编译过）。
-     * 因此改为反射解析 + 按资源路径兜底，全部失败返回 null（背景不画，功能不受影响）。
-     */
+    
     private static volatile Object listBackgroundCache = null;
     private static volatile boolean listBackgroundResolved = false;
 
@@ -2557,7 +2461,7 @@ public class DiscJockeyScreen extends Screen {
         }
         Object found = null;
 
-        // ① 反射读 AbstractSelectionList 的静态字段（26.3 及更早）
+        
         for (String fn : new String[]{"INWORLD_MENU_LIST_BACKGROUND", "MENU_LIST_BACKGROUND"}) {
             try {
                 java.lang.reflect.Field f = AbstractSelectionList.class.getDeclaredField(fn);
@@ -2567,7 +2471,7 @@ public class DiscJockeyScreen extends Screen {
             } catch (Throwable ignored) {}
         }
 
-        // ② 字段被移除时，按 MC 原版资源路径自行构造 Identifier
+        
         if (found == null) {
             for (String path : new String[]{
                     "textures/gui/inworld_menu_list_background.png",
@@ -2595,7 +2499,7 @@ public class DiscJockeyScreen extends Screen {
         return (net.minecraft.resources.Identifier) found;
     }
 
-    /** 诊断用：列出 Minecraft 上所有"单参且能接受 Screen"的公开方法，便于定位 26.4 的真实入口 */
+    
     private static String dumpScreenDispatchCandidates(Object mc) {
         if (mc == null) return "mc=null";
         StringBuilder sb = new StringBuilder();
@@ -2613,7 +2517,7 @@ public class DiscJockeyScreen extends Screen {
 
     public void tick() {
         super.tick();
-        // ★ 防御：派发异常时 init() 可能没跑完（26.4 实测），先自愈；仍缺失则跳过本帧，绝不 NPE
+        
         if (!widgetsReady()) {
             ensureWidgetsBuilt();
             if (!widgetsReady()) return;
@@ -2649,7 +2553,7 @@ public class DiscJockeyScreen extends Screen {
             this.lastShownKey = null;
         }
 
-        // ★ 不能只看 running：全局播放会把它置 true 以打开频谱闸门，
+        
         //   必须同时判断 song != null，才算"真的在预览"。
         boolean previewActive = (Main.PREVIEWER.running || Main.PREVIEWER.paused)
                 && songNoteCount(Main.PREVIEWER.getInstance().getSong()) > 0
@@ -2699,8 +2603,8 @@ public class DiscJockeyScreen extends Screen {
 
     
     private void renderSpectrum(GuiGraphicsExtractor context, int screenWidth, int screenHeight) {
-        // 官方链路打通后，GUI 与 HUD 读同一份数据（Main.SMOOTHER.getSmoothedLevels），
-        // 观感与预览完全一致；没打通时才退回自算数组，保证 GUI 内至少看得见。
+        
+        
         float[] levels;
         if (globalPlaying) {
             levels = new float[SPECTRUM_BINS];
@@ -2736,18 +2640,18 @@ public class DiscJockeyScreen extends Screen {
         return (aa << 24) | (r << 16) | (g << 8) | bb;
     }
 
-    // ==================== 右键打开歌曲详情 ====================
-    //
-    // 26.4 真实签名（javap 实测，与 26.3 一致）：
-    //   GuiEventListener.mouseClicked(MouseButtonEvent, boolean)  ← default 方法
+    
+    
+    
+    
     //   MouseButtonEvent.isRightMouse() / x() / y()
-    //
-    // 当年那个 bug 的处理器叫 mouseButtonPressed(double,double,int)，
+    
+    
     // 该名字在 26.3 / 26.4 都不存在 → 它从来不是覆写，只是个被别处调用的
-    // 普通方法，加上没有按键判断，才表现为「点啥都弹详情」。
-    // 现在按真实签名重写，并加三重约束。
+    
+    
 
-    /** 鼠标是否落在歌曲列表矩形内（坐标与 init() 里的构造保持一致） */
+    
     private boolean overSongList(double mx, double my) {
         if (songListWidget == null) return false;
         int lx = width / 2;
@@ -2757,7 +2661,7 @@ public class DiscJockeyScreen extends Screen {
         return mx >= lx && mx < lx + lw && my >= ly && my < ly + lh;
     }
 
-    /** 取鼠标下方的条目；版本不支持时回退到当前选中项 */
+    
     private SongListWidget.SongEntry entryAt(double mx, double my) {
         if (songListWidget == null) return null;
         for (String mn : new String[]{"getEntryAtPosition", "getEntryAt", "getHoveredEntry"}) {
@@ -2781,13 +2685,46 @@ public class DiscJockeyScreen extends Screen {
 
     @Override
     public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
-        // 三重约束：只响应右键 → 只拦列表矩形 → 其余一律交回 super。
+        
         // 这样「播放 / 预览 / 检测音符盒 / 搜索框」等按钮完全不受影响，
-        // 不会再复现当年「点啥都弹详情」的 bug。
+        
         if (event.isRightMouse() && overSongList(event.x(), event.y())) {
             SongListWidget.SongEntry e = entryAt(event.x(), event.y());
             if (e != null && e.song != null) {
                 openScreenSafe(new SongDetailScreen(this, e.song));
+                return true;
+            }
+        }
+        
+        if (doubled && event.button() == 0 && timeBar != null && songListWidget != null) {
+            double djTx = timeBar.getX(), djTy = timeBar.getY();
+            double djTw = this.width / 2 - 20, djTh = 30.0;
+            if (event.x() >= djTx && event.x() <= djTx + djTw && event.y() >= djTy && event.y() <= djTy + djTh) {
+                try {
+                    semmiedev.disc_jockey.Song djTgt = null;
+                    try { if (Main.PREVIEWER.running || Main.PREVIEWER.paused) djTgt = Main.PREVIEWER.getInstance().getSong(); } catch (Throwable djA) {}
+                    if (djTgt == null) djTgt = Main.SONG_PLAYER.song;
+                    if (djTgt != null) {
+                        java.util.List<semmiedev.disc_jockey.gui.SongListWidget.SongEntry> djKids = songListWidget.getModifiableChildren();
+                        for (int djI = 0; djI < djKids.size(); djI++) {
+                            semmiedev.disc_jockey.gui.SongListWidget.SongEntry djE = djKids.get(djI);
+                            if (djE == null || djE.song == null) continue;
+                            if (djE.song == djTgt || (djTgt.fileName != null && djTgt.fileName.equals(djE.song.fileName))) {
+                                songListWidget.setSelected(djE);
+                                try {
+                                    java.lang.reflect.Method djSm = songListWidget.getClass().getMethod("setScrollAmount", double.class);
+                                    djSm.invoke(songListWidget, (double) (djI * songListWidget.getItemHeight()));
+                                } catch (Throwable djB) {
+                                    try {
+                                        java.lang.reflect.Method djEv = songListWidget.getClass().getDeclaredMethod("ensureVisible", Object.class);
+                                        djEv.setAccessible(true); djEv.invoke(songListWidget, djE);
+                                    } catch (Throwable djC) {}
+                                }
+                                break;
+                            }
+                        }
+                    }
+                } catch (Throwable djD) {}
                 return true;
             }
         }
@@ -2841,7 +2778,7 @@ public class DiscJockeyScreen extends Screen {
     
     @Override
     public void onClose() {
-        // ★ 不再停止全局广播：退出菜单后继续播，重新打开界面点同一按钮可停止
+        
         if (globalPlaying) {
             globalChat(3, "§6[DiscJockey] 全局广播仍在后台进行，重新打开 DJ 界面可停止");
         }
@@ -2856,7 +2793,7 @@ public class DiscJockeyScreen extends Screen {
     public void markSongsDirty() {
         this.shouldFilter = true;
     }
-    /** 26.3 已移除 Gui.getChat() 与 player.displayClientMessage()，改全反射（Fabric / NeoForge 通用） */
+    
     private static void showMsg(String text) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
@@ -2882,5 +2819,114 @@ public class DiscJockeyScreen extends Screen {
             }
         } catch (Throwable ignored) {}
         Main.LOGGER.info("[DJ] {}", text);
+    }
+
+    
+    
+    public static void djProjectStatic(semmiedev.disc_jockey.Song song) {
+        if (song == null) return;
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return;
+        int need = song.uniqueNotes == null ? 0 : song.uniqueNotes.size();
+        int have = 0;
+        try {
+            Object inv = mc.player.getClass().getMethod("getInventory").invoke(mc.player);
+            Object item = net.minecraft.world.level.block.Blocks.NOTE_BLOCK.asItem();
+            for (java.lang.reflect.Method m : inv.getClass().getMethods()) {
+                if (m.getName().equals("countItem") && m.getParameterCount() == 1) {
+                    Object r = m.invoke(inv, item);
+                    if (r instanceof Number) { have = ((Number) r).intValue(); break; }
+                }
+            }
+        } catch (Throwable ig64) {}
+        int missing = Math.max(0, need - have);
+        boolean creative = false, perm = false;
+        try { creative = mc.player.isCreative(); } catch (Throwable ig64) {}
+        try { creative = creative || (mc.gameMode != null && mc.gameMode.getPlayerMode() == net.minecraft.world.level.GameType.CREATIVE); } catch (Throwable ig64) {}
+        try { perm = djPerm64(mc.player, 2); } catch (Throwable ig64) {}
+        try {
+            semmiedev.disc_jockey.gui.hud.BlocksOverlay.amountOfNoteBlocks = missing;
+            semmiedev.disc_jockey.gui.hud.BlocksOverlay.itemStacks = new net.minecraft.world.item.ItemStack[]{
+                    net.minecraft.world.level.block.Blocks.NOTE_BLOCK.asItem().getDefaultInstance()};
+            semmiedev.disc_jockey.gui.hud.BlocksOverlay.amounts = new int[]{missing};
+        } catch (Throwable ig64) {}
+        try { djMsg64(net.minecraft.network.chat.Component.literal(
+                "\u00a7a[DJ] \u9700 " + need + " \u5dee " + missing + " \u521b\u9020=" + creative + " \u6743\u9650=" + perm), false); } catch (Throwable ig64) {}
+        if (!creative && !perm && missing > 0) {
+            try { djMsg64(net.minecraft.network.chat.Component.literal(
+                    "\u00a7c[DJ] \u751f\u5b58\u6750\u6599\u4e0d\u8db3\uff0c\u53d6\u6d88\u653e\u7f6e"), false); } catch (Throwable ig64) {}
+        } else {
+            if (creative && !perm && missing > 0) djCmd64("give @s minecraft:note_block " + missing);
+            try {
+                java.lang.reflect.Method gm = Class.forName("semmiedev.disc_jockey.JukeboxProjectorItem")
+                        .getMethod("generateSongTemplate",
+                                net.minecraft.world.level.Level.class,
+                                net.minecraft.core.BlockPos.class,
+                                semmiedev.disc_jockey.Song.class);
+                gm.invoke(null, mc.level, mc.player.blockPosition().offset(2, 0, 0), song);
+            } catch (Throwable ig64) {
+                djCmd64("setblock ~2 ~ ~ minecraft:note_block");
+            }
+            if (perm) djCmd64("setblock ~2 ~1 ~ minecraft:note_block");
+        }
+        try { onCloseStatic64(mc); } catch (Throwable ig64) {}
+    }
+    private static void djCmd64(String cmd) {
+        try {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            Object conn = mc.getClass().getMethod("getConnection").invoke(mc);
+            if (conn == null) return;
+            for (java.lang.reflect.Method m : conn.getClass().getMethods()) {
+                if ((m.getName().equals("sendCommand") || m.getName().equals("sendChat"))
+                        && m.getParameterCount() == 1 && m.getParameterTypes()[0] == String.class) {
+                    m.invoke(conn, cmd); return;
+                }
+            }
+        } catch (Throwable ig64) {}
+    }
+    private static void onCloseStatic64(net.minecraft.client.Minecraft mc) {
+        try {
+            java.lang.reflect.Method ms = semmiedev.disc_jockey.Main.class.getMethod("setScreenCompatStatic",
+                    net.minecraft.client.Minecraft.class, net.minecraft.client.gui.screens.Screen.class);
+            ms.invoke(null, mc, null); return;
+        } catch (Throwable ig64) {}
+        try {
+            for (java.lang.reflect.Method dm : mc.getClass().getMethods()) {
+                if (dm.getName().equals("setScreen") && dm.getParameterCount() == 1) { dm.invoke(mc, (Object) null); return; }
+            }
+        } catch (Throwable ig64) {}
+    }
+
+    public static void djMsg64(net.minecraft.network.chat.Component c, boolean b) {
+        try {
+            Object p = net.minecraft.client.Minecraft.getInstance().player;
+            if (p != null) {
+                for (Class<?> k = p.getClass(); k != null; k = k.getSuperclass()) {
+                    for (java.lang.reflect.Method m : k.getDeclaredMethods()) {
+                        if ((m.getName().equals("displayClientMessage") || m.getName().equals("sendSystemMessage") || m.getName().equals("sendMessage")) && m.getParameterCount() >= 1) {
+                            try { m.setAccessible(true); if (m.getParameterCount() == 1) m.invoke(p, c); else m.invoke(p, c, b); return; } catch (Throwable ig) {}
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ig) {}
+        try { System.out.println("[DJ] " + c.toString()); } catch (Throwable ig) {}
+    }
+    public static boolean djPerm64(Object p, int level) {
+        try {
+            for (Class<?> k = p.getClass(); k != null; k = k.getSuperclass()) {
+                for (java.lang.reflect.Method m : k.getDeclaredMethods()) {
+                    if ((m.getName().equals("hasPermissions") || m.getName().equals("getPermissionLevel")) && m.getParameterCount() <= 1) {
+                        try {
+                            m.setAccessible(true);
+                            Object r = m.getParameterCount() == 0 ? m.invoke(p) : m.invoke(p, level);
+                            if (r instanceof Number) return ((Number) r).intValue() >= level;
+                            if (r instanceof Boolean) return (Boolean) r;
+                        } catch (Throwable ig) {}
+                    }
+                }
+            }
+        } catch (Throwable ig) {}
+        return false;
     }
 }

@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey;
-/* Fabric 26.3 */
+
 import semmiedev.disc_jockey.LyricsPlayer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
@@ -24,7 +24,7 @@ public class Previewer implements ClientTickEvents.StartLevelTick {
     public static boolean loopPreview = false;
     public static boolean running = false;
     public static boolean continuousPreview = true;
-    /** autoplay 总开关（/discjockey autoplay 写入）。false = 播完当前这首就停，不切下一首 */
+    
         public static boolean autoPlay = true; 
 
     private int i;
@@ -115,8 +115,7 @@ public class Previewer implements ClientTickEvents.StartLevelTick {
     }
 
     
-    /** DJ_GUI8: pause/resume/seek. running stays true while paused;
-        tickClient() is gated so tick/i freeze, but stop() still clears song. */
+    
     public static boolean paused = false;
 
     public static void pause() {
@@ -129,11 +128,8 @@ public class Previewer implements ClientTickEvents.StartLevelTick {
         paused = false;
     }
 
-    /** Seek while previewing (works while paused too). */
-    /** DJ_GUI10: seek like playback - do NOT jump i to the target index.
-     *  Keeping i makes tickAndPlay() walk EVERY note between the old
-     *  position and t (sound + spectrum), like SongPlayer.tickPlayback().
-     *  Backward seeks rewind i so the passed notes are replayed too. */
+    
+    
     public static void seekToSeconds(double seconds) {
         Song s = INSTANCE.song;
         if (s == null || s.notes == null || s.notes.length == 0) return;
@@ -251,8 +247,8 @@ public class Previewer implements ClientTickEvents.StartLevelTick {
             int transposedNoteId = rawNoteId + Main.SONG_PLAYER.transpose;
             int noteId = foldToRange(transposedNoteId);
 
-            // ★ 自定义乐器（instrumentId >= vanillaInstrumentCount）：
-            //   NBS 第 4 段 file 字段存的就是 Minecraft 声音事件 id，直接播它
+            
+            
             byte vcPv = (song != null && song.vanillaInstrumentCount > 0)
                     ? song.vanillaInstrumentCount : (byte) 20;
             if (Note.isCustom(vcPv & 0xFF, instrumentId & 0xFF)) {
@@ -263,7 +259,7 @@ public class Previewer implements ClientTickEvents.StartLevelTick {
                 continue;
             }
 
-            // ★ 唯一改动：用 fromNbs 替代 NoteBlockInstrument.values()[instrumentId]
+            
             int version = (song != null) ? (song.formatVersion & 0xFF) : 4;
             NoteBlockInstrument instrument = Note.fromNbs(version, instrumentId);
             if (instrument == null) {
@@ -320,7 +316,7 @@ public class Previewer implements ClientTickEvents.StartLevelTick {
 
     
 
-    /** 播放自定义乐器：声音事件 id 存在 NBS 第 4 段的 file 字段里 */
+    
     private void playCustomInstrument(int instrumentId, int noteId) {
         if (song == null) return;
         Song.CustomInstrument ci = song.customInstrumentOf(instrumentId);
@@ -336,7 +332,7 @@ public class Previewer implements ClientTickEvents.StartLevelTick {
                 previewMute ? 0.0F : Math.min(previewVolume, 1.0f), pitch);
     }
 
-    /** 反射解析 MC 声音事件，自动解 Optional / Holder 包装 */
+    
     private static Object resolveSoundEvent(String soundId) {
         try {
             net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.parse(soundId);
@@ -383,7 +379,7 @@ public class Previewer implements ClientTickEvents.StartLevelTick {
         } else {
             try {
                 Minecraft mc = Minecraft.getInstance();
-                SimpleSoundInstance instance = SimpleSoundInstance.forUI(sound, pitch);
+                SimpleSoundInstance instance = semmiedev.disc_jockey.DjSoundCompat.forUI(sound, pitch);
                 mc.getSoundManager().play(instance);
             } catch (Throwable t) {
                 LOGGER.warn("[DJ] Main menu preview play failed: {}", t.getMessage(), t);

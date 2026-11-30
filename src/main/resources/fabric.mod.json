@@ -36,7 +36,7 @@
   ],
   "depends": {
     "fabric-api": "*",
-    "minecraft": ">=26.4-alpha.7",
+    "minecraft": ">=26.4-pre.1",
     "cloth-config": "*"
   }
 }

@@ -18,6 +18,20 @@ import semmiedev.disc_jockey.Util;
 import semmiedev.disc_jockey.mixin.EntryListWidgetAccessor;
 
 public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEntry> {
+    
+    public static java.util.function.Consumer<semmiedev.disc_jockey.Song> onProjectRequest = null;
+    // DJ_GUI35: MouseHandler.xpos()/ypos() were removed in 26.4-pre-1.
+    
+    private static double djMouseRaw(net.minecraft.client.Minecraft c, String name) {
+        try {
+            java.lang.reflect.Field f = net.minecraft.client.MouseHandler.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.getDouble(c.mouseHandler);
+        } catch (Throwable t) {
+            if (name.equals("xpos")) return c.mouseHandler.getScaledXPos(c.getWindow());
+            return c.mouseHandler.getScaledYPos(c.getWindow());
+        }
+    }
 
     public SongListWidget(Minecraft client, int width, int height, int top, int itemHeight) {
         super(client, width, height, top, itemHeight);
@@ -36,6 +50,27 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
         return (java.util.List<SongListWidget.SongEntry>) ((EntryListWidgetAccessor) this).getChildrenList();
     }
 
+    
+    public boolean revealSong(semmiedev.disc_jockey.Song target) {
+        if (target == null) return false;
+        java.util.List<SongListWidget.SongEntry> djKids = getModifiableChildren();
+        for (int djI = 0; djI < djKids.size(); djI++) {
+            SongListWidget.SongEntry djE = djKids.get(djI);
+            if (djE == null || djE.song == null) continue;
+            if (djE.song == target || (target.fileName != null && target.fileName.equals(djE.song.fileName))) {
+                setSelected(djE);
+                double djWant = (double) (djI * getItemHeight());
+                for (Class<?> djC = getClass(); djC != null; djC = djC.getSuperclass()) {
+                    try { java.lang.reflect.Method djM = djC.getDeclaredMethod("setScrollAmount", double.class); djM.setAccessible(true); djM.invoke(this, djWant); return true; } catch (Throwable djIgnored) {}
+                }
+                for (Class<?> djC = getClass(); djC != null; djC = djC.getSuperclass()) {
+                    try { java.lang.reflect.Field djF = djC.getDeclaredField("scrollAmount"); djF.setAccessible(true); djF.setDouble(this, djWant); return true; } catch (Throwable djIgnored) {}
+                }
+                return true;
+            }
+        }
+        return false;
+    }
     public int getItemHeight() {
         return this.defaultEntryHeight;
     }
@@ -101,11 +136,11 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
     public static class SongEntry extends Entry<SongListWidget.SongEntry> {
         private static final Identifier ICONS = Identifier.fromNamespaceAndPath(Main.MOD_ID, "textures/gui/icons.png");
 
-        // ---- 26.4 兼容：RenderPipelines.GUI_TEXTURED 已被移除，改为运行时反射解析 ----
+        
         private static Object  cachedPipeline        = null;
         private static boolean cachedPipelineDone    = false;
 
-        /** 依次试探若干候选类名 × 字段名；都找不到就按类型名含 Pipeline、字段名含 GUI 兜底扫一遍 */
+        
         private static Object resolveGuiPipeline() {
             if (cachedPipelineDone) return cachedPipeline;
             cachedPipelineDone = true;
@@ -135,7 +170,7 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
                     } catch (Throwable ignored) {}
                 }
 
-                // 兜底：按「类型名含 Pipeline + 字段名含 GUI」扫静态字段
+                
                 try {
                     for (java.lang.reflect.Field f : c.getFields()) {
                         if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
@@ -154,7 +189,7 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
             return null;
         }
 
-        /** 形参类型与实参是否兼容（含基本类型装箱比对） */
+        
         private static boolean paramFits(Class<?> p, Object a) {
             if (a == null) return !p.isPrimitive();
             if (p.isPrimitive()) {
@@ -171,7 +206,7 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
             return p.isInstance(a);
         }
 
-        /** 反射调用 blit：按方法名 + 形参个数 + 类型兼容匹配，失败返回 false（不抛异常） */
+        
         private static boolean tryBlit(Object ctx, Object[] args) {
             if (ctx == null) return false;
             for (java.lang.reflect.Method m : ctx.getClass().getMethods()) {
@@ -206,22 +241,22 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
             this.index = index;
         }
 
-        // 26.4 snapshot-5 起，Entry 的抽象渲染回调改为 2 参数：extractContent(context, hovered)。
-        // 只保留 5 参数版本会导致 AbstractMethodError（子类未实现父类抽象方法）。
-        // 这里两个签名都定义，且都不加 @Override —— 这样无论父类抽象的是哪一个都能实现，
-        // 也不会因为某一版不存在该签名而编译失败。两者都转调 drawEntry()。
+        
+        
+        
+        
 
-        /** 26.4 snapshot-5+ 签名 */
+        
         public void extractContent(GuiGraphicsExtractor context, boolean hovered) {
             double mx = 0, my = 0;
             try {
-                mx = client.mouseHandler.xpos();
-                my = client.mouseHandler.ypos();
+                mx = djMouseRaw(client, "xpos");
+                my = djMouseRaw(client, "ypos");
             } catch (Throwable ignored) {}
             drawEntry(context, mx, my, hovered, 0f);
         }
 
-        /** 旧签名（26.4 snapshot-4 及更早） */
+        
         public void extractContent(GuiGraphicsExtractor context, int mouseX, int mouseY, boolean hovered, float deltaTicks) {
             drawEntry(context, mouseX, mouseY, hovered, deltaTicks);
         }
@@ -233,7 +268,7 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
             int entryHeight = this.getHeight();
 
             if (selected) {
-                // ⚠ fill() 的颜色是 ARGB，必须写满 8 位。
+                
                 // 原来写 0xFFFFFF / 0x000000 只有 6 位 → alpha=00 → 完全透明，选中高亮看不见。
                 context.fill(x, y, x + entryWidth, y + entryHeight, 0xFFFFFFFF);
                 context.fill(x + 1, y + 1, x + entryWidth - 1, y + entryHeight - 1, 0xFF000000);
@@ -241,21 +276,25 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
 
             
             
+            
+            context.fill(x + 15, y + 2, x + 28, y + 14, 0xFF1B5E20);
+            context.text(client.font, net.minecraft.network.chat.Component.literal("\u25b6"), x + 17, y + 2,
+                    selected ? 0xFFFFFFFF : 0xFF808080);
             context.text(client.font, safeName(song), x + entryWidth / 2, y + 5,
                     selected ? 0xFFFFFFFF : 0xFF808080);
 
             
             int iconX = x + 2;
             int iconY = y + 2;
-            int frame = (favorite ? 26 : 0) + (isOverFavoriteButton(mouseX, mouseY) ? 13 : 0); // 0/13/26/39
+            int frame = (favorite ? 26 : 0) + (isOverFavoriteButton(mouseX, mouseY) || isOverProjectorButton(mouseX, mouseY) ? 13 : 0); // 0/13/26/39
 
-            // 26.4 移除了 RenderPipelines.GUI_TEXTURED，编译期直接引用会 NoSuchFieldError。
-            // 这里管线对象与 blit 调用全部走反射：先试「带管线」的 10 参版本，
-            // 失败再试「不带管线」的 9 参版本；都失败就跳过图标，绝不抛异常。
+            
+            
+            
             Object pipe = resolveGuiPipeline();
             if (pipe != null && tryBlit(context, new Object[]{
                     pipe, ICONS, iconX, iconY, (float) frame, 0f, 13, 12, 52, 12})) {
-                // 已绘制
+                
             } else {
                 tryBlit(context, new Object[]{
                         ICONS, iconX, iconY, (float) frame, 0f, 13, 12, 52, 12});
@@ -273,6 +312,13 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
             double mouseY = click.y();
             int button = click.button();
 
+            
+            System.out.println("[DJ66] click x=" + mouseX + " y=" + mouseY + " proj=" + isOverProjectorButton(mouseX, mouseY) + " star=" + isOverFavoriteButton(mouseX, mouseY));
+            if (isOverProjectorButton(mouseX, mouseY)) {
+                System.out.println("[DJ66] HIT song=" + song);
+                semmiedev.disc_jockey.gui.ProjectorAction.onClick(song);
+                return true;
+            }
             if (isOverFavoriteButton(mouseX, mouseY)) {
                 favorite = !favorite;
                 if (favorite) {
@@ -296,6 +342,12 @@ public class SongListWidget extends AbstractSelectionList<SongListWidget.SongEnt
             int x = this.getX();
             int y = this.getY();
             return mouseX > x + 2 && mouseX < x + 15 && mouseY > y + 2 && mouseY < y + 14;
+        }
+
+        private boolean isOverProjectorButton(double mouseX, double mouseY) {
+            int x = this.getX();
+            int y = this.getY();
+            return mouseX > x + 15 && mouseX < x + 28 && mouseY > y + 2 && mouseY < y + 14;
         }
     }
 }

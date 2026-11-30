@@ -8,11 +8,7 @@ import org.slf4j.Logger;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/**
- * 音色图标：走 MC 方块图集（blocks.png-atlas）的 sprite 绘制。
- * 图集启动后已上传就绪，不存在"纹理未加载→画出棋盘"的问题。
- * 全程反射，任一环节拿不到就返回 false，调用方保持纯色。
- */
+
 public final class DjSpriteIcons {
 
     private static final Logger LOGGER = LogUtils.getLogger();

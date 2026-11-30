@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey.gui.screen;
-// DJ_GUI23
+
 
 
 
@@ -42,11 +42,11 @@ import javax.sound.midi.*;
 import java.io.FileOutputStream;
 import java.io.IOException;
 
-// ============================================================
+
 // 版本：Fabric / MC 26.4-snapshot-5（渲染 1 参）
 // 相对基线改了三处（音高修正 / 广播拆流 / MIDI 联动广播），
-// 其余一字未动。渲染签名按版本区分（26.3=4参，26.4=1参）。
-// ============================================================
+
+
 public class PianoKeyboardScreen extends Screen {
 
     private static final int NOTE_ID_A0 = -39;
@@ -160,7 +160,7 @@ public class PianoKeyboardScreen extends Screen {
     private static final int REC_BTN_H = TS;
     private static final int REC_BTN_X = 10;
     private static final int REC_BTN_Y = TY;
-    /** 录制NBS 按钮宽度（放在 X 退出左边；窄窗口时可调小，如 56） */
+    
     private static final int REC_NBS_W = 72;
 
     private final Screen parent;
@@ -186,7 +186,7 @@ public class PianoKeyboardScreen extends Screen {
     private int scanTick = 0;
     private long lastPkt = -1;
     private static final long PKT_INT = 50;
-    /** MIDI 回放：每帧最多广播几个音符（防服务器限流，同时保证和弦不丢） */
+    
     private static final int MAX_MIDI_PKT_PER_TICK = 4;
 
     private final List<Note> history = new ArrayList<>();
@@ -213,7 +213,7 @@ public class PianoKeyboardScreen extends Screen {
     
     private static final MidiRecorder MIDI_REC = new MidiRecorder();
 
-    /** MIDI 回放：用 PianoLib 音色播放 .mid，同时驱动琴键高亮与滚落 */
+    
     private static final MidiPlayback MIDI_PLAY = new MidiPlayback();
     private static final java.util.Queue<int[]> MIDI_EVENTS =
             new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -227,7 +227,7 @@ public class PianoKeyboardScreen extends Screen {
         this.parent = parent;
     }
 
-    /** 26.4 移除了 Mth.clamp 的 float 重载（NoSuchMethodError），改用纯 JDK 实现，不依赖任何 MC API */
+    
     private static float clampF(float v, float lo, float hi) {
         if (v < lo) return lo;
         if (v > hi) return hi;
@@ -414,7 +414,8 @@ public class PianoKeyboardScreen extends Screen {
         boolean inWorld = m.level != null && m.player != null;
 
         
-        if (inWorld && isPianoAPIAvail() && apiPlay != null) {
+        // DJ_GUI57: PianoAPI uses one pos+pitch per key; nearby voices merge in SoundEngine. Bypass it; local path spreads pos/pitch per id.
+        if (false && inWorld && isPianoAPIAvail() && apiPlay != null) {
             try {
                 int apiKey = id + PIANO_KEY_CENTER;
                 apiPlay.invoke(null, apiKey, 1f);
@@ -432,11 +433,14 @@ public class PianoKeyboardScreen extends Screen {
             try {
                 SoundEvent soundEvent = (SoundEvent) evt;
                 if (inWorld) {
-                    mcPlay.invoke(m.level, m.player.blockPosition(), evt, mcSrc, 2f, 1f, true);
+                    
+                    int djOffX52 = (id % 3) - 1, djOffZ52 = ((id / 3) % 3) - 1;
+                    float djP52 = 1.0f + (id % 7) * 0.0011f;
+                    mcPlay.invoke(m.level, m.player.blockPosition().offset(djOffX52, 0, djOffZ52), evt, mcSrc, 2f, djP52, true);
                     System.out.println("[DJ] PianoLib noteId=" + id + "(" + nameOfId(id) + ") [world]");
                 } else {
                     
-                    SimpleSoundInstance inst = SimpleSoundInstance.forUI(soundEvent, 1.0f, 1.0f);
+                    SimpleSoundInstance inst = semmiedev.disc_jockey.DjSoundCompat.forUI(soundEvent, 1.0f, 1.0f);
                     m.getSoundManager().play(inst);
                     System.out.println("[DJ] PianoLib noteId=" + id + "(" + nameOfId(id) + ") [mainmenu] inst=" + inst);
                 }
@@ -456,12 +460,13 @@ public class PianoKeyboardScreen extends Screen {
             if (useCount >= 0 && useCount <= 24) {
                 float pitch = clampF((float) Math.pow(2.0, (useCount - 12) / 12.0), 0.5f, 2.0f);
                 if (inWorld) {
-                    m.level.playSound(m.player, m.player.blockPosition(),
-                        SoundEvents.NOTE_BLOCK_HARP.value(), SoundSource.RECORDS, 2.0f, pitch);
+                    BlockPos djHp52 = m.player.blockPosition().offset((id % 3) - 1, 0, ((id / 3) % 3) - 1);
+                    m.level.playSound(m.player, djHp52,
+                            SoundEvents.NOTE_BLOCK_HARP.value(), SoundSource.RECORDS, 2.0f, pitch + (id % 7) * 0.0011f);
                     System.out.println("[DJ] Fallback HARP noteId=" + id + " pitch=" + pitch + " [world]");
                 } else {
                     
-                    SimpleSoundInstance inst = SimpleSoundInstance.forUI(
+                    SimpleSoundInstance inst = semmiedev.disc_jockey.DjSoundCompat.forUI(
                         SoundEvents.NOTE_BLOCK_HARP.value(), 1.0f, pitch);
                     m.getSoundManager().play(inst);
                     System.out.println("[DJ] Fallback HARP noteId=" + id + " pitch=" + pitch + " [mainmenu] inst=" + inst);
@@ -473,7 +478,7 @@ public class PianoKeyboardScreen extends Screen {
         }
         return false;
     }
-    /** MIDI 回放专用发声：与 playLib 同通路（PianoAPI → libCache → HARP），静默不刷日志 */
+    
     private static void playQuiet(int id, float vol) {
         if (id < NOTE_ID_A0 || id > NOTE_ID_C8) return;
         Minecraft m = Minecraft.getInstance();
@@ -481,7 +486,8 @@ public class PianoKeyboardScreen extends Screen {
         vol = clampF(vol, 0.15f, 1.0f);
         boolean inWorld = m.level != null && m.player != null;
 
-        if (inWorld && isPianoAPIAvail() && apiPlay != null) {
+        // DJ_GUI57: PianoAPI uses one pos+pitch per key; nearby voices merge in SoundEngine. Bypass it; local path spreads pos/pitch per id.
+        if (false && inWorld && isPianoAPIAvail() && apiPlay != null) {
             try { apiPlay.invoke(null, id + PIANO_KEY_CENTER, vol); return; }
             catch (Throwable ignored) {}
         }
@@ -494,7 +500,7 @@ public class PianoKeyboardScreen extends Screen {
                             evt, mcSrc, 2f * vol, 1f, true);
                 } else {
                     m.getSoundManager().play(
-                            SimpleSoundInstance.forUI((SoundEvent) evt, 1.0f, vol));
+                            semmiedev.disc_jockey.DjSoundCompat.forUI((SoundEvent) evt, 1.0f, vol));
                 }
                 return;
             } catch (Throwable ignored) {}
@@ -509,7 +515,7 @@ public class PianoKeyboardScreen extends Screen {
                             SoundEvents.NOTE_BLOCK_HARP.value(),
                             SoundSource.RECORDS, 2.0f * vol, pitch);
                 } else {
-                    m.getSoundManager().play(SimpleSoundInstance.forUI(
+                    m.getSoundManager().play(semmiedev.disc_jockey.DjSoundCompat.forUI(
                             SoundEvents.NOTE_BLOCK_HARP.value(), 1.0f, pitch));
                 }
             }
@@ -593,17 +599,12 @@ public class PianoKeyboardScreen extends Screen {
         } catch (Exception e) { e.printStackTrace(); }
     }
 
-    /**
-     * 钢琴 noteId（0 = C4 = MIDI 60）→ 音符盒 note 值（0 = F#3 = MIDI 54）。
-     * 两套体系 0 点差 6 个半音 —— 这就是「弹 C4 外面响 #F」的根因：
-     * 原实现直接拿钢琴 id 去查 nbCache（里面存的是音符盒 note 值），
-     * 于是 C4(id=0) 查到 note=0 → MIDI 54 = F#3，正好偏了 6 个半音。
-     */
+    
     private static int toBlockNote(int id) {
-        int midi = id + 60;                  // 钢琴 id → MIDI
-        while (midi < 54) midi += 12;        // 八度折叠进音符盒可播区 MIDI 54..78
+        int midi = id + 60;                  
+        while (midi < 54) midi += 12;        
         while (midi > 78) midi -= 12;
-        return midi - 54;                    // → 0..24（BlockStateProperties.NOTE 取值）
+        return midi - 54;                    
     }
 
     private BlockPos findNB(int id) {
@@ -612,15 +613,15 @@ public class PianoKeyboardScreen extends Screen {
             int note = toBlockNote(id);
             BlockPos p = nbCache.get(note);
             if (p != null) return p;
-            // 该音没摆盒子 → 退到八度等价音（音名相同，只是差一个八度），
-            // 不会再出现「弹 C 响 F#」这种音名错位。
+            
+            
             if (note - 12 >= 0)  { p = nbCache.get(note - 12); if (p != null) return p; }
             if (note + 12 <= 24) { p = nbCache.get(note + 12); if (p != null) return p; }
         } catch (Exception e) {}
         return null;
     }
 
-    /** 手动弹琴：保留 50ms 节流 + 挥手动画（人手不可能弹得比 50ms 更密） */
+    
     private void broadcastNB(int id) {
         try {
             if (minecraft.player == null || minecraft.level == null) return;
@@ -631,10 +632,7 @@ public class PianoKeyboardScreen extends Screen {
         } catch (Exception e) {}
     }
 
-    /**
-     * MIDI 回放：不按时间节流 —— 和弦/密集琶音必须在同一帧全部发出去，
-     * 用 50ms 节流会大量吞音。改由调用方按帧限量（MAX_MIDI_PKT_PER_TICK）。
-     */
+    
     private void broadcastNBMidi(int id) {
         try {
             if (minecraft.player == null || minecraft.level == null) return;
@@ -642,7 +640,7 @@ public class PianoKeyboardScreen extends Screen {
         } catch (Exception e) {}
     }
 
-    /** 实际发包：START_DESTROY_BLOCK 左键交互音符盒 */
+    
     private void sendNB(int id, boolean swing) {
         try {
             BlockPos t = findNB(id);
@@ -650,7 +648,7 @@ public class PianoKeyboardScreen extends Screen {
             minecraft.player.connection.send(new ServerboundPlayerActionPacket(
                 ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, t, Direction.UP, 0));
             if (swing) minecraft.player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
-            // \u2605 \u5f55\u5236\u4e2d\uff1a\u672c mod \u53d1\u51fa\u7684\u97f3\u4e00\u5b9a\u8bb0\u5f55\u4e0b\u6765\u2014\u2014
+            
             //   \u5305\u94a9\u5b50\u6ce8\u518c\u5931\u8d25\u65f6\u7684\u964d\u7ea7\u8def\u5f84\uff0c\u4fdd\u8bc1\u81ea\u5df1\u5f39\u7434 / MIDI \u5e7f\u64ad\u4e0d\u4f1a\u6f0f\u5f55\u3002
             NbsRecorder.onNoteBlockEvent(t, 0L);
         } catch (Exception e) {}
@@ -740,9 +738,9 @@ public class PianoKeyboardScreen extends Screen {
               .size(90, REC_BTN_H).build();
             addRenderableWidget(midiFileButton);
 
-            // ==================== 录制NBS ====================
-            // 点一下：以玩家为中心、按 R 半径开始录制，并【退出界面】回到游戏；
-            // 再点一下：停止并保存为 .nbs，同样【退出界面】。
+            
+            
+            
             // 半径用下方工具行的 R- / R: / R+ 调（1..16，录制中也可改，立即生效）。
             recNbsBtn = Button.builder(
                     Component.translatable(NbsRecorder.isRecording()
@@ -757,7 +755,7 @@ public class PianoKeyboardScreen extends Screen {
                                 showRecMsg("\u00a7c[DiscJockey] \u5f55\u5236\u7ed3\u675f\uff0c\u4f46\u6ca1\u6709\u6355\u83b7\u5230\u97f3\u7b26\u76d2\u53d1\u58f0");
                             }
                         } else {
-                            // \u70b9\u51fb\u65f6\u4e3b\u52a8\u8bfb\u4e00\u6b21\u8f93\u5165\u6846\uff1a\u9632\u6b62\u6700\u540e\u4e00\u6b21\u8f93\u5165\u6ca1\u89e6\u53d1 responder
+                            
                             if (recNameBox != null) NbsRecorder.setCustomName(recNameBox.getValue());
                             if (recRadiusBox != null) {
                                 try {
@@ -774,7 +772,7 @@ public class PianoKeyboardScreen extends Screen {
                                     + (nm != null ? ("\uff0c\u540d\u5b57 " + nm) : "")
                                     + "\uff09");
                         }
-                        // \u4e24\u79cd\u60c5\u51b5\u90fd\u9000\u51fa\u754c\u9762\uff0c\u56de\u5230\u6e38\u620f
+                        
                         nbReady = false;
                         nbCache.clear();
                         Main.setScreenCompatStatic(minecraft, null);
@@ -814,7 +812,7 @@ public class PianoKeyboardScreen extends Screen {
                 syncRecControls();
             }).pos(rx0 + ICON + 4 + 40 + 4, BY).size(ICON, ICON).build());
 
-            // \u901f\u5ea6\uff08\u5f55\u5236\u65f6\u9501\u5b9a\uff0c\u4e2d\u9014\u6539\u53ea\u5f71\u54cd\u4e0b\u4e00\u6bb5\uff09
+            
             int tx0 = rx0 + ICON + 4 + 40 + 4 + ICON + 8;
             addRenderableWidget(Button.builder(Component.translatable("disc_jockey.lit.524a507821"), b -> stepTempo(-1))
                     .pos(tx0, BY).size(ICON, ICON).build());
@@ -826,7 +824,7 @@ public class PianoKeyboardScreen extends Screen {
             addRenderableWidget(Button.builder(Component.translatable("disc_jockey.lit.cedf8da054"), b -> stepTempo(+1))
                     .pos(tx0 + ICON + 4 + 64 + 4, BY).size(ICON, ICON).build());
 
-            // \u6587\u4ef6\u540d\uff08\u7559\u7a7a = \u65f6\u95f4\u6233\uff09
+            
             int nx0 = tx0 + ICON + 4 + 64 + 4 + ICON + 8;
             recNameBox = new EditBox(font, nx0, BY + 2, 140, 18,
                     Component.translatable("disc_jockey.lit.49ee308734"));
@@ -840,17 +838,17 @@ public class PianoKeyboardScreen extends Screen {
     }
 
 
-    // ==================== \u5f55\u5236\u81ea\u5b9a\u4e49\u63a7\u4ef6\u7684\u8f85\u52a9\u65b9\u6cd5 ====================
+    
 
-    /** \u901f\u5ea6\u9884\u8bbe\u6863\u4f4d\uff08tempo\uff0c\u5355\u4f4d 0.01 TPS\uff09 */
+    
     private static final int[] TEMPO_STEPS = {100, 250, 500, 1000, 1500, 2000, 4000, 10000};
 
-    /** \u901f\u5ea6\u6309\u94ae\u6587\u5b57\uff1a\u663e\u793a TPS\uff08tick/\u79d2\uff09\u66f4\u76f4\u89c2 */
+    
     private static String tempoLabel() {
         return "T:" + String.format(java.util.Locale.ROOT, "%.1f", NbsRecorder.ticksPerSecond());
     }
 
-    /** \u5728\u9884\u8bbe\u6863\u4f4d\u95f4\u524d\u540e\u79fb\u52a8 */
+    
     private void stepTempo(int dir) {
         int cur = NbsRecorder.getTempo();
         int idx = 0, best = Integer.MAX_VALUE;
@@ -865,11 +863,7 @@ public class PianoKeyboardScreen extends Screen {
         syncRecControls();
     }
 
-    /**
-     * \u628a NbsRecorder \u91cc\u7684\u503c\u56de\u5199\u5230\u63a7\u4ef6\u4e0a\u3002
-     * \u6ce8\u610f\uff1asetValue \u4f1a\u89e6\u53d1 responder\uff0c\u4f46 responder \u91cc\u53ea setXxx \u3001\u4e0d\u518d setValue\uff0c
-     * \u6240\u4ee5\u4e0d\u4f1a\u65e0\u9650\u9012\u5f52\u3002
-     */
+    
     private void syncRecControls() {
         if (recRadiusBox != null) {
             recRadiusBox.setValue(String.valueOf(NbsRecorder.getRadius()));
@@ -879,7 +873,7 @@ public class PianoKeyboardScreen extends Screen {
         }
     }
 
-    /** \u5f55\u5236\u63d0\u793a\uff1a\u5168\u53cd\u5c04\u517c\u5bb9 26.3 / 26.4 \u7684\u804a\u5929\u901a\u9053 */
+    
     private void showRecMsg(String text) {
         try {
             minecraft.gui.chatListener().handleSystemMessage(
@@ -907,25 +901,25 @@ public class PianoKeyboardScreen extends Screen {
     public void tick() {
         super.tick();
         try {
-            // --- MIDI 回放事件：Sequencer 线程 → 渲染线程 ---
+            
             int[] ev;
             int midiPktThisTick = 0;
             while ((ev = MIDI_EVENTS.poll()) != null) {
-                if (ev[0] < 0) { stopMidiUI(); continue; }   // 播放结束
-                int noteId = ev[0] - 60;                     // MIDI note → DJ noteId
+                if (ev[0] < 0) { stopMidiUI(); continue; }   
+                int noteId = ev[0] - 60;                     
 
-                // 八度折叠进 A0~C8：playQuiet 对超范围音直接 return，
-                // 若这里不折叠就会出现「外面响、里面没声」的内外不一致。
-                // 折叠后钢琴声与广播音名保持相同（只是差一个八度）。
+                
+                
+                
                 while (noteId < NOTE_ID_A0) noteId += 12;
                 while (noteId > NOTE_ID_C8) noteId -= 12;
 
                 if (ev[2] == 1) {
                     playQuiet(noteId, ev[1] / 127.0f);
-                    addRoll(noteId);                         // 滚落动画
-                    pressed.put(noteId, true);               // 琴键高亮
-                    // ★ MIDI 回放联动广播：开着喇叭按钮时，MIDI 音符同步敲外面的音符盒
-                    //   每帧限量，和弦能一起出，又不会触发服务器限流
+                    addRoll(noteId);                         
+                    pressed.put(noteId, true);               
+                    
+                    
                     if (broadcast && midiPktThisTick < MAX_MIDI_PKT_PER_TICK) {
                         broadcastNBMidi(noteId);
                         midiPktThisTick++;
@@ -1386,7 +1380,7 @@ public class PianoKeyboardScreen extends Screen {
 
     @Override
     public boolean isPauseScreen() { return false; }
-/** 用 Sequencer 解析 .mid，把音符事件转成 DJ noteId 推给 PianoLib。纯 javax.sound.midi，无 MC 依赖 */
+
     private static class MidiPlayback {
         static java.io.File dir() {
             java.io.File base = (Main.songsFolder != null)
@@ -1418,7 +1412,7 @@ public class PianoKeyboardScreen extends Screen {
         boolean isPlaying() { return playing && sequencer != null && sequencer.isRunning(); }
         java.io.File current() { return current; }
 
-        /** false = 不接 Java 自带合成器，只把事件转给自定义 Receiver（避免与 PianoLib 双份发声） */
+        
         boolean start(java.io.File file) {
             stop();
             if (file == null || !file.isFile()) return false;
@@ -1431,7 +1425,7 @@ public class PianoKeyboardScreen extends Screen {
                 s.getTransmitter().setReceiver(new javax.sound.midi.Receiver() {
                     @Override public void send(javax.sound.midi.MidiMessage msg, long ts) {
                         if (!(msg instanceof javax.sound.midi.ShortMessage sm)) return;
-                        if (sm.getChannel() == 9) return;          // 打击乐轨跳过
+                        if (sm.getChannel() == 9) return;          
                         int cmd = sm.getCommand();
                         int d1 = sm.getData1();
                         int d2 = sm.getData2();
@@ -1445,7 +1439,7 @@ public class PianoKeyboardScreen extends Screen {
                     @Override public void close() {}
                 });
                 s.addMetaEventListener(meta -> {
-                    if (meta.getType() == 0x2F) {                  // End of Track
+                    if (meta.getType() == 0x2F) {                  
                         playing = false;
                         MIDI_EVENTS.offer(new int[]{-1, 0, 0});
                     }

@@ -16,15 +16,11 @@ import semmiedev.disc_jockey.gui.SongListWidget;
 
 public class Song {
 
-    /** NBS_V4 固定：原版乐器数量（Harp..Oxidized Trumpet = 20） */
+    
     public static final int VANILLA_INST_COUNT = 20;
 
 
-    /**
-     * NBS 自定义乐器（文件第 4 段，与 NoteBlockStudio 完全同款机制）。
-     * file 字段我们用来存 Minecraft 声音事件 id（如 pianolib:a4 / minecraft:entity.player.death）。
-     * press 字段复用为音高模式：0 = 跟随音高，1 = 原声（pitch = 1.0）。
-     */
+    
     public static final class CustomInstrument {
         public String name;
         public String file;
@@ -44,10 +40,10 @@ public class Song {
         public String toString() { return name + " -> " + file; }
     }
 
-    /** NBS 第 4 段：自定义乐器列表。下标 i 对应音符 instrument = vanillaInstrumentCount + i */
+    
     public final ArrayList<CustomInstrument> customInstruments = new ArrayList<>();
 
-    /** instrument 字节是否是自定义乐器 */
+    
     public boolean isCustomInstrument(int instrumentId) {
         int id = instrumentId & 0xFF;
         if (id >= 16 && id <= 19) return false;
@@ -55,7 +51,7 @@ public class Song {
         return id >= vc;
     }
 
-    /** 取 instrument 字节对应的自定义乐器，非自定义或越界返回 null */
+    
     public CustomInstrument customInstrumentOf(int instrumentId) {
         if (!isCustomInstrument(instrumentId)) return null;
         int vc = (vanillaInstrumentCount > 0) ? (vanillaInstrumentCount & 0xFF) : 10;
@@ -64,12 +60,9 @@ public class Song {
         return customInstruments.get(idx);
     }
 
-    /**
-     * 登记一个自定义乐器（同声音 id + 同音高模式复用同一条），返回它的 instrument 字节。
-     * 超出 255 时返回 -1。
-     */
+    
     public int addOrGetCustomInstrument(String soundId, int press) {
-        // 自定义乐器一律按 NBS_V4 的 16 个原版乐器之后编号
+        
         this.vanillaInstrumentCount = (byte) VANILLA_INST_COUNT;
         int vc = VANILLA_INST_COUNT;
         byte p = (byte) press;
@@ -106,7 +99,7 @@ public class Song {
     public String description;
     public String displayName;
 
-    /** 调号，从音符音高推算。例如 "C", "Am", "F#m"。无法判断时为 null。 */
+    
     public String keySignature = null;
 
     public byte autoSaving;
@@ -199,14 +192,7 @@ public class Song {
         return ticksToMilliseconds(this.length) / 1000.0D;
     }
 
-    /**
-     * 根据已加载的音符推算调号（Krumhansl-Schmuckler 简化版）。
-     * 应在 {@link #notes} 填充完毕后调用一次。结果写入 {@link #keySignature}。
-     * <p>
-     * NBS 里 noteId 的范围是 -33..54，MIDI 音高 = noteId + 33，故有效 MIDI 为 0..87。
-     * 统计 12 个音级的加权出现次数（高八度轻微衰减），再与大小调剖面做循环相关，
-     * 取相关性最高的 tonic+mode 作为调号。相关性低于阈值则判为无法确定。
-     */
+    
     public void detectKeySignature() {
         this.keySignature = null;
         if (this.notes == null || this.notes.length == 0) return;
@@ -238,7 +224,7 @@ public class Song {
     private static final double[] MAJOR_PROFILE = {6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88};
     private static final double[] MINOR_PROFILE = {6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17};
 
-    /** 把音级分布按 tonic 平移后与参考剖面做余弦相似度。 */
+    
     private static double correlation(double[] profile, double[] ref, int shift) {
         double dot = 0, magP = 0, magR = 0;
         for (int i = 0; i < 12; i++) {
@@ -353,8 +339,8 @@ public class Song {
         }
     }
 
-    /** v4 音符：instrument(1) + key(1) + velocity(1) + panning(1) + pitch(2) */
-    /** v4 note: instrument(1) + key(1) + velocity(1) + panning(1) + pitch(2) */
+    
+    
     private static void writeNotesV4(RandomAccessFile raf, List<NoteData> all, int headerLength) throws IOException {
         if (all.isEmpty()) { writeShortLE(raf, 0); return; }
 
@@ -375,7 +361,7 @@ public class Song {
             int lastLayer = -1;
             for (NoteData n : layerList) {
                 int layerJump = (n.layer - lastLayer) & 0xFFFF;
-                // 0 is the end-of-tick sentinel; never emit it for a real note
+                
                 if (layerJump == 0) layerJump = 1;
                 writeShortLE(raf, layerJump);
                 lastLayer = n.layer;
@@ -390,20 +376,20 @@ public class Song {
         writeShortLE(raf, 0);
     }
 
-    /** v4 图层：name + lock(1) + volume(1) + stereo(1) */
+    
     private static void writeLayersV4(RandomAccessFile raf, int layerCount) throws IOException {
         if (layerCount < 1) layerCount = 1;
-        if (layerCount > 512) layerCount = 512;   // DJ_LAYER_CAP
-        if (layerCount > 512) layerCount = 512;   // DJ_SONG_FIX_B: hard cap
+        if (layerCount > 512) layerCount = 512;   
+        if (layerCount > 512) layerCount = 512;   
         for (int i = 0; i < layerCount; i++) {
             writeNbsStringLE(raf, "Grand Piano");
-            writeByte(raf, 0);      // lock
-            writeByte(raf, 100);    // volume
-            writeByte(raf, 100);    // stereo（100 = 居中）
+            writeByte(raf, 0);      
+            writeByte(raf, 100);    
+            writeByte(raf, 100);    
         }
     }
 
-    /** 第 4 段：byte 数量 + 每项 [name, file, pitch, press] */
+    
     private void writeCustomInstruments(RandomAccessFile raf) throws IOException {
         List<CustomInstrument> list = (customInstruments == null) ? new ArrayList<CustomInstrument>() : customInstruments;
         int n = Math.min(255, list.size());
@@ -469,7 +455,7 @@ public class Song {
             int instrument = (int) ((packed >>> 32) & 0xFFL);
 
             int noteId     = Note.extractNoteId(packed);
-            // DJ_FROMPACKED_FIX
+            
             tick       = (int) (packed & 0xFFFFL);
             layer      = (int) ((packed >>> 16) & 0xFFFFL);
             instrument = (int) ((packed >>> 32) & 0xFFL);

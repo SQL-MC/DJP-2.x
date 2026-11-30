@@ -12,6 +12,8 @@ public class Config implements ConfigData {
     
     public int configVersion = 1;
 
+    
+    public boolean enableJukeboxProjectorItem = true;
     public boolean hideWarning;
 
     @ConfigEntry.Gui.Tooltip(count = 2)

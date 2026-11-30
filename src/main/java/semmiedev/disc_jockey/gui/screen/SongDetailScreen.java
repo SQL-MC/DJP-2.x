@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey.gui.screen;
-// DJ_GUI23
+
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -58,13 +58,13 @@ public class SongDetailScreen extends Screen {
         try { minecraft.gui.setScreen(parent); } catch (Throwable ignored) {}
     }
 
-    /** ★ 26.4 根因：覆写 extractBackground 且不调 super，背景不再被压暗 */
+    
     @Override
     public void extractBackground(GuiGraphicsExtractor context) {
-        // 不调 super → 不铺模糊暗层
+        
     }
 
-    /** ★ 26.4 签名是 1 参 */
+    
     @Override
     public void extractRenderState(GuiGraphicsExtractor context) {
         int px = (width - PANEL_W) / 2;

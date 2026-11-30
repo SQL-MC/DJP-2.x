@@ -26,7 +26,7 @@ public record Note(NoteBlockInstrument instrument, byte note) {
              | ((long) (b & 0xFF) << NOTE_SHIFT);
     }
 
-    // ---- NBS 版本映射表 ----
+    
     public static final NoteBlockInstrument[] NBS_V0 = new NoteBlockInstrument[]{
         NoteBlockInstrument.HARP,
         NoteBlockInstrument.BASS,
@@ -61,22 +61,22 @@ public record Note(NoteBlockInstrument instrument, byte note) {
         NoteBlockInstrument.TRUMPET_EXPOSED,
         NoteBlockInstrument.TRUMPET_WEATHERED,
         NoteBlockInstrument.TRUMPET_OXIDIZED,
-        // DJ_TRUMPET_20
+        
     };
 
 
-    /** NBS_V4 原版乐器数量（Harp..Oxidized Trumpet = 20）。instrument >= 该值 即自定义乐器 */
+    
     public static final int VANILLA_COUNT_V4 = 20;
 
-    /** instrument 字节是否是自定义乐器（下标 = id - vanillaCount） */
+    
     public static boolean isCustom(int vanillaCount, int instrumentId) {
         int vc = (vanillaCount > 0) ? (vanillaCount & 0xFF) : 10;
         int id = instrumentId & 0xFF;
-        if (id >= 16 && id <= 19) return false; // DJ_COPPER_20: built-in trumpets
+        if (id >= 16 && id <= 19) return false; 
         return id >= vc;
     }
 
-    /** 自定义乐器下标；非自定义返回 -1 */
+    
     public static int customIndex(int vanillaCount, int instrumentId) {
         if (!isCustom(vanillaCount, instrumentId)) return -1;
         int vc = (vanillaCount > 0) ? (vanillaCount & 0xFF) : 10;
@@ -90,7 +90,7 @@ public record Note(NoteBlockInstrument instrument, byte note) {
 
     public static NoteBlockInstrument fromNbs(int version, int instrumentId) {
         int id = instrumentId & 0xFF;
-        if (id >= 16 && id <= 19) return NBS_V4[id]; // DJ_COPPER_20: v0-v3 table has only 10
+        if (id >= 16 && id <= 19) return NBS_V4[id]; 
         if (instrumentId >= 16 && instrumentId <= 19) return NBS_V4[instrumentId];
         NoteBlockInstrument[] table = instrumentsForVersion(version);
         if (instrumentId < 0 || instrumentId >= table.length) {
@@ -99,7 +99,7 @@ public record Note(NoteBlockInstrument instrument, byte note) {
         return table[instrumentId];
     }
 
-    // 原版 INSTRUMENTS 数组保留，向后兼容
+    
     public static final NoteBlockInstrument[] INSTRUMENTS = new NoteBlockInstrument[]{
             NoteBlockInstrument.HARP,
             NoteBlockInstrument.BASS,

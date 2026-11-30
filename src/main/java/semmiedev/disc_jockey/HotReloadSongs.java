@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey;
-// DJ_GUI23
+
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;

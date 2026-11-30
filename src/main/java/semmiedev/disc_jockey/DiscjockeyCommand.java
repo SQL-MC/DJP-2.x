@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey;
-// DJ_GUI23
+
 
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
@@ -25,9 +25,19 @@ import net.minecraft.ChatFormatting;
 
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
-import static net.minecraft.commands.SharedSuggestionProvider.suggest;
 
 public class DiscjockeyCommand {
+    
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(Object values, com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        if (values instanceof Iterable<?>) {
+            for (Object v : (Iterable<?>) values) builder.suggest(String.valueOf(v));
+        } else if (values instanceof java.util.stream.Stream<?>) {
+            ((java.util.stream.Stream<?>) values).forEach(v -> builder.suggest(String.valueOf(v)));
+        } else if (values instanceof Object[]) {
+            for (Object v : (Object[]) values) builder.suggest(String.valueOf(v));
+        }
+        return java.util.concurrent.CompletableFuture.completedFuture(builder.build());
+    }
 
     
 
@@ -454,7 +464,7 @@ public class DiscjockeyCommand {
                                 .executes(ctx -> {
                                     boolean v = !Main.SONG_PLAYER.autoPlay;
                                     Main.SONG_PLAYER.autoPlay = v;
-                                    // ★ 同步给预览器：预览与正式播放共用同一个 autoplay 开关
+                                    
                                     Previewer.autoPlay = v;
                                     if (v) {
                                         Main.SONG_PLAYER.loopSong = false;
