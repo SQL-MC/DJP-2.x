@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey;
-// DJ_GUI23
+
 
 import com.mojang.brigadier.Command;
 import net.minecraft.commands.CommandSourceStack;
@@ -32,11 +32,7 @@ import static net.minecraft.commands.Commands.literal;
 
 public class DiscjockeyCommand {
 
-    /**
-     * 26.3: CommandSourceStack.suggest(...) 静态辅助方法已移除。
-     * 自建等价实现：按剩余输入前缀过滤候选并构建 Suggestions。
-     * 参数用 Iterable<String>，可同时接收 ArrayList / Arrays.asList / List。
-     */
+    
     private static CompletableFuture<Suggestions> suggest(Iterable<String> candidates, SuggestionsBuilder builder) {
         String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
         for (String candidate : candidates) {
@@ -47,7 +43,7 @@ public class DiscjockeyCommand {
         return builder.buildFuture();
     }
 
-    /** 26.3：Fabric 的 sendFeedback/sendError 不存在，改为客户端消息兜底 */
+    
     private static void sendFeedback(Object src, Component msg) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
@@ -489,7 +485,7 @@ public class DiscjockeyCommand {
                                 .executes(ctx -> {
                                     boolean v = !Main.SONG_PLAYER.autoPlay;
                                     Main.SONG_PLAYER.autoPlay = v;
-                                    // ★ 同步给预览器：预览与正式播放共用同一个 autoplay 开关
+                                    
                                     Previewer.autoPlay = v;
                                     if (v) {
                                         Main.SONG_PLAYER.loopSong = false;

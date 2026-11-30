@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey;
-// DJ_GUI23
+
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -153,7 +153,7 @@ public class SongPlayer implements Main.TickListener {
     }
 
 
-    /** 直接播放自定义乐器（声音事件 id 存在 NBS 第 4 段的 file 字段里） */
+    
     private void playCustomInstrument(int instrumentId, int noteId) {
         if (song == null) return;
         Song.CustomInstrument ci = song.customInstrumentOf(instrumentId);
@@ -174,7 +174,7 @@ public class SongPlayer implements Main.TickListener {
         } catch (Throwable ignored) { }
     }
 
-    /** 反射解析 MC 声音事件，自动解 Optional / Holder 包装 */
+    
     private static Object resolveSoundEvent(String soundId) {
         try {
             net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.parse(soundId);
@@ -211,7 +211,7 @@ public class SongPlayer implements Main.TickListener {
         return o;
     }
 
-    // ★ 唯一改动：用 fromNbs 替代 Note.INSTRUMENTS[instrumentId]
+    
     private @Nullable BlockPos findNoteBlock(byte instrumentId, int noteId) {
         int version = (song != null) ? (song.formatVersion & 0xFF) : 4;
         NoteBlockInstrument resolvedInstrument = Note.fromNbs(version, instrumentId & 0xFF);
@@ -259,8 +259,8 @@ public class SongPlayer implements Main.TickListener {
             byte instrumentId = (byte) (note >> Note.INSTRUMENT_SHIFT);
             int transposedNoteId = (int) (note >> Note.NOTE_SHIFT) & 0xFF;
 
-            // ★ 自定义乐器（instrumentId >= vanillaInstrumentCount）：世界里没有对应音符盒，
-            //   NBS 第 4 段里存的是 Minecraft 声音事件 id，直接播它
+            
+            
             byte vcSp = (song != null && song.vanillaInstrumentCount > 0)
                     ? song.vanillaInstrumentCount : (byte) 20;
             if (Note.isCustom(vcSp & 0xFF, instrumentId & 0xFF)) {

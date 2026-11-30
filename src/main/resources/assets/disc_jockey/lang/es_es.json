@@ -345,5 +345,7 @@
   "disc_jockey.lit.f915a95e60": "Try again",
   "disc_jockey.lit.fee4b4a9c4": "O.K.",
   "disc_jockey.lit.f59b652f67": "\u23f9",
-  "disc_jockey.screen.stop.icon": "\u23f9"
+  "disc_jockey.screen.stop.icon": "\u23f9",
+  "disc_jockey.projectoraction.nbs_too_large": "Warning: this large NBS may not project all instruments; playback may still lack instruments. Enable 'Enable Jukebox Projector Item' in config to project a more complete jukebox!",
+  "disc_jockey.projectoraction.enable_jukeboxprojectitem": "Enable Jukebox Projector Item"
 }

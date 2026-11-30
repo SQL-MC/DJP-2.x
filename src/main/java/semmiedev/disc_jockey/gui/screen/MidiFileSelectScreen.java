@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey.gui.screen;
-// DJ_GUI23
+
 
 import semmiedev.disc_jockey.Main;
 import semmiedev.disc_jockey.MidiToNbsImporter;
@@ -29,7 +29,7 @@ public class MidiFileSelectScreen extends Screen {
     protected void init() {
         this.addRenderableWidget(
                 Button.builder(Component.translatable("disc_jockey.lit.fa9309cd5b"), btn ->
-                        minecraft.setScreenAndShow(parent)          // ← 改
+                        minecraft.setScreenAndShow(parent)          
                 )
                         .bounds(10, 10, 80, 20)
                         .build()
@@ -86,7 +86,7 @@ public class MidiFileSelectScreen extends Screen {
                         : Component.translatable("disc_jockey.import.success", song.displayName),
                     false);
 
-            minecraft.setScreenAndShow(parent);                      // ← 改
+            minecraft.setScreenAndShow(parent);                      
         } catch (Exception e) {
             Main.LOGGER.error("MIDI import failed", e);
             minecraft.gui.chatListener().handleSystemMessage(

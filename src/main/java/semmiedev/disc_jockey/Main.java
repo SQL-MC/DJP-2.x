@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey;
-// DJ_GUI23
+
 
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -66,7 +66,7 @@ public class Main {
 
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    /** NeoForge 26.3 无 Fabric 的 ClientTickEvents，改为自定义 tick 接口 */
+    
     public interface TickListener {
         void onStartTick(net.minecraft.client.multiplayer.ClientLevel level);
     }
@@ -97,7 +97,7 @@ public class Main {
 
     public static semmiedev.disc_jockey.Config config;
 
-    /** 兼容层：保留 getConfig() / save()，内部委托 ModConfigSpec */
+    
     public static final ConfigHolder<semmiedev.disc_jockey.Config> configHolder =
             new ConfigHolder<>(() -> config, () -> semmiedev.disc_jockey.Config.SPEC.save());
 
@@ -125,7 +125,7 @@ public class Main {
 
     private static boolean mutedByDJ = false;
 
-    /** 26.3 移除了 Minecraft.screen 字段，改为自追踪当前界面 */
+    
     private static Screen lastScreen = null;
 
     private static double savedMusicVolume = -1D;
@@ -143,13 +143,10 @@ public class Main {
         }
     }
 
-    // ✅ 修复1：原此处有一行裸语句 NeoForge.EVENT_BUS.addListener(this::onScreenInit);
-    //    类体中不能直接放执行语句 → 编译必挂。已删除，注册挪进构造器。
+    
+    
 
-    /**
-     * 主菜单 / 暂停界面入口（唯一来源）。
-     * 原 ensureMenuButton 的 "♪" 按钮已删除，避免与此处重复。
-     */
+    
     private void onScreenInit(net.neoforged.neoforge.client.event.ScreenEvent.Init.Post event) {
         Screen scr = event.getScreen();
         boolean isTitle = scr instanceof net.minecraft.client.gui.screens.TitleScreen;
@@ -181,7 +178,7 @@ public class Main {
         if (screen != null) pendingScreens.offer(screen);
     }
 
-    // ==================== 注册（NeoForge DeferredRegister） ====================
+    
     public static final DeferredRegister.Items ITEMS =
             DeferredRegister.createItems(MOD_ID);
     public static final DeferredRegister<CreativeModeTab> TABS =
@@ -196,17 +193,19 @@ public class Main {
                         return item;
                     });
     public static ItemStack JUKEBOX_PROJECTOR_STACK() {
-        return new ItemStack(JUKEBOX_PROJECTOR_ITEM.get());
+        try { return new ItemStack(JUKEBOX_PROJECTOR_ITEM.get()); } catch (Throwable ignored) { return ItemStack.EMPTY; }
     }
-    /** 兼容旧引用名（JukeboxProjectorItem 内部若用 Main.JUKEBOX_PROJECTOR） */
-    public static Item JUKEBOX_PROJECTOR() { return JUKEBOX_PROJECTOR_ITEM.get(); }
+    
+    public static Item JUKEBOX_PROJECTOR() { try { return JUKEBOX_PROJECTOR_ITEM.get(); } catch (Throwable ignored) { return null; } }
 
     public static final Supplier<CreativeModeTab> DJ_TAB = TABS.register("dj_tab",
             () -> CreativeModeTab.builder()
                     .title(Component.translatable(MOD_ID, "jukebox_projector"))
-                    .icon(() -> new ItemStack(JUKEBOX_PROJECTOR_ITEM.get()))
-                    .displayItems((params, output) ->
-                            output.accept(JUKEBOX_PROJECTOR_ITEM.get()))
+                    .icon(() -> Config.INSTANCE.enableJukeboxProjectorItem ? new ItemStack(JUKEBOX_PROJECTOR_ITEM.get()) : ItemStack.EMPTY)
+                    .displayItems((params, output) -> {
+                            if (!Config.INSTANCE.enableJukeboxProjectorItem) return;
+                            try { output.accept(JUKEBOX_PROJECTOR_ITEM.get()); } catch (Throwable ignored) {}
+                        })
                     .build());
 
     public Main(IEventBus bus, ModContainer container) {
@@ -214,6 +213,8 @@ public class Main {
         TABS.register(bus);
         container.registerConfig(ModConfig.Type.CLIENT, Config.SPEC);
         config = Config.INSTANCE;
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
+                (net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> refundProjectorIfDisabled(net.minecraft.client.Minecraft.getInstance())); 
 
         songsFolder = new File(FMLPaths.CONFIGDIR.get().toFile()
                 + File.separator + MOD_ID + File.separator + "songs");
@@ -227,13 +228,13 @@ public class Main {
         NeoForge.EVENT_BUS.addListener(this::onClientTick);
         NeoForge.EVENT_BUS.addListener(this::onRenderGui);
         NeoForge.EVENT_BUS.addListener(this::onClientChat);
-        NeoForge.EVENT_BUS.addListener(this::onScreenInit);        // ✅ 修复1：主菜单入口
-        NeoForge.EVENT_BUS.addListener(this::onClientDisconnect);  // ✅ 修复3：断线清理
+        NeoForge.EVENT_BUS.addListener(this::onScreenInit);        
+        NeoForge.EVENT_BUS.addListener(this::onClientDisconnect);  
 
         LyricsChat.register();
     }
 
-    // ==================== 按键注册 ====================
+    
     @SubscribeEvent
     public void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         openScreenKeyBind = new KeyMapping(MOD_ID + ".key_bind.open_screen",
@@ -262,16 +263,16 @@ public class Main {
     }
 
     private void onClientChat(ClientChatReceivedEvent e) {
-        // 歌词聊天逻辑已迁到 LyricsChat，这里留空
+        
     }
 
-    // ==================== 客户端 Tick ====================
+    
     @SubscribeEvent
     public void onClientTick(ClientTickEvent.Post event) {
         Minecraft client = Minecraft.getInstance();
         if (client == null) return;
 
-        // --- 世界内 tick ---
+        
         if (client.level != null) {
             try {
                 if (SONG_PLAYER.running && !mutedByDJ) muteGameMusic();
@@ -280,7 +281,7 @@ public class Main {
                     if (listener instanceof Previewer) continue;
                     listener.onStartTick(client.level);
                 }
-                // ★ 修复4a：Previewer 已从此块移出（主菜单也要驱动它）
+                
                 AudioLevelCollector.update();
             } catch (Exception e) {
                 LOGGER.error("Tick crashed, stopping safely", e);
@@ -290,10 +291,10 @@ public class Main {
             }
         }
 
-        // ★ 修复4b：Previewer 世界内外都驱动。
-        //   主菜单 client.level == null 时传 null → Previewer.playSoundSafe 走
+        
+        
         //   SoundManager 分支（不依赖 level/player）→ 主菜单可预览，
-        //   并触发 Main.SPECTRUM.onNotePlayed → 频谱有数据源。
+        
         if (Previewer.isRunning()) {
             try {
                 Previewer.getInstance().onStartTick(client.level);
@@ -303,12 +304,12 @@ public class Main {
             }
         }
 
-        // ✅ 修复2：原写法包在 if (client.level == null) 内 → 世界内从不 tick
-        //          → SMOOTHER 永远返回 0 → 频谱不动。改为无条件更新。
+        
+        
         SPECTRUM.tick();
         SMOOTHER.tick();
 
-        // --- 跨帧开界面队列 ---
+        
         Screen nextScreen;
         while ((nextScreen = pendingScreens.poll()) != null) {
             setScreenCompat(client, nextScreen);
@@ -385,11 +386,11 @@ public class Main {
             }
         }
 
-        // ★ 修复6：删除 ensureMenuButton(currentScreen) 调用块。
-        //          它与 onScreenInit 的按钮重复，且依赖 lastScreen 追踪不可靠。
+        
+        
     }
 
-    // ==================== HUD：RenderGuiEvent.Post（替代 60 行 Proxy 反射） ====================
+    
     @SubscribeEvent
     public void onRenderGui(RenderGuiEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
@@ -399,8 +400,8 @@ public class Main {
         boolean inDjScreen = screen != null
                 && screen.getClass().getName().contains("DiscJockeyScreen");
 
-        // ★ 修复5a：原逻辑主菜单 screen==null 会被第一道守卫直接 return。
-        //          改为：始终显示开关打开时 或 处于 DJ 界面内 才画。
+        
+        
         if (!config.spectrumAlwaysVisible && !inDjScreen) return;
 
         // ★ 修复5b：只在世界内要求"正在播放"；主菜单交给数据源自己决定
@@ -415,13 +416,13 @@ public class Main {
                 SMOOTHER.getSmoothedLevels(), 15, bottomY);
     }
 
-    // ==================== 命令 ====================
-    // 客户端命令：事件在 mod 总线上，源类型为 SharedSuggestionProvider
+    
+    
     public void onRegisterCommands(RegisterClientCommandsEvent event) {
         DiscjockeyCommand.register(event.getDispatcher());
     }
 
-    /** 打开配置界面（替代 Fabric 的 AutoConfigClient.getConfigScreen）。 */
+    
     public static Screen openConfigScreen(Screen parent) {
         return new ConfigScreen(parent);
     }
@@ -434,7 +435,7 @@ public class Main {
         restoreGameMusic();
     }
 
-    // ==================== 辅助方法（26.3 全部直接调用，去掉反射） ====================
+    
 
     private static Screen getCurrentScreen(Minecraft mc) {
         return lastScreen;
@@ -469,7 +470,7 @@ public class Main {
         client.execute(() -> setScreenCompat(client, screen));
     }
 
-    /** 26.3：Gui.getChat() 已不存在，统一走 LocalPlayer.sendSystemMessage */
+    
     private static void sendSystemMessage(Minecraft mc, Component msg, boolean overlay) {
         if (mc == null) return;
         if (mc.player != null) {
@@ -500,5 +501,135 @@ public class Main {
         } catch (Throwable t) {
             LOGGER.warn("playNoteViaSoundManager failed (noteId={}): {}", noteId, t.getMessage());
         }
+    }
+
+    
+    private static int djRefundCooldown = 0;
+    public static void refundProjectorIfDisabled(net.minecraft.client.Minecraft client) {
+        if (client == null) return;
+        boolean on = config != null && config.enableJukeboxProjectorItem;
+        if (on != djLastEnabled) {
+            djLastEnabled = on;
+            try { reloadCreativeTabs(client, on); }
+            catch (Throwable t) { System.out.println("[Disc Jockey] reload FAILED: " + t); }
+        }
+        if (on) return;
+        if (++djRefundCooldown < 20) return;
+        djRefundCooldown = 0;
+        
+        if (!client.hasSingleplayerServer()) return;
+        net.minecraft.client.server.IntegratedServer srv = client.getSingleplayerServer();
+        if (srv == null || client.player == null) return;
+        net.minecraft.server.level.ServerPlayer sp = srv.getPlayerList().getPlayer(client.player.getUUID());
+        if (sp == null) return;
+        net.minecraft.world.entity.player.Inventory inv = sp.getInventory();
+        int total = 0;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            net.minecraft.world.item.ItemStack st = inv.getItem(i);
+            if (st.isEmpty()) continue;
+            String id = BuiltInRegistries.ITEM.getKey(st.getItem()).toString();
+            if (!id.contains("jukebox_projector")) continue;
+            total += st.getCount();
+            inv.removeItem(i, st.getCount());
+        }
+        if (total <= 0) return;
+        // DJ_FIX5: placeItemBackInInventory 需 Prediction, 改用 Container.setItem 塞入; 不调 getMaxStackSize / setCount.
+        net.minecraft.world.item.Item[] djMats = { net.minecraft.world.item.Items.NETHERITE_INGOT, net.minecraft.world.item.Items.JUKEBOX };
+        int[] djCounts = { total * 6, total * 3 };
+        for (int djM = 0; djM < 2; djM++) {
+            int djLeft = djCounts[djM];
+            net.minecraft.world.item.Item djMat = djMats[djM];
+            for (int djI = 0; djI < inv.getContainerSize() && djLeft > 0; djI++) {
+                net.minecraft.world.item.ItemStack djCur = inv.getItem(djI);
+                if (!djCur.isEmpty() && djCur.getItem() == djMat && djCur.getCount() < 64) {
+                    int djAdd = Math.min(djLeft, 64 - djCur.getCount());
+                    inv.setItem(djI, new net.minecraft.world.item.ItemStack(djMat, djCur.getCount() + djAdd));
+                    djLeft -= djAdd;
+                }
+            }
+            for (int djI = 0; djI < inv.getContainerSize() && djLeft > 0; djI++) {
+                if (inv.getItem(djI).isEmpty()) {
+                    int djAdd = Math.min(djLeft, 64);
+                    inv.setItem(djI, new net.minecraft.world.item.ItemStack(djMat, djAdd));
+                    djLeft -= djAdd;
+                }
+            }
+        }
+        sp.containerMenu.broadcastFullState();
+        System.out.println("[Disc Jockey] refunded " + total + " projector(s) on integrated server: +" + (total * 6) + " netherite_ingot, +" + (total * 3) + " jukebox");
+    }
+
+    
+    private static boolean djLastEnabled = true;
+    private static Object djTabRef = null; 
+    public static void reloadCreativeTabs(net.minecraft.client.Minecraft client, boolean on) {
+        try {
+            Object proj = null;
+            try { proj = Class.forName("semmiedev.disc_jockey.JukeboxProjectorItem").getField("INSTANCE").get(null); } catch (Throwable t) {}
+            if (proj == null) { try { Object h = Class.forName("semmiedev.disc_jockey.Main").getField("JUKEBOX_PROJECTOR_ITEM").get(null); proj = h.getClass().getMethod("get").invoke(h); } catch (Throwable t) {} }
+            if (proj == null) { try { proj = Class.forName("semmiedev.disc_jockey.Main").getField("JUKEBOX_PROJECTOR").get(null); } catch (Throwable t) {} }
+            net.minecraft.world.item.ItemStack addStack = null;
+            if (on) {
+                addStack = new net.minecraft.world.item.ItemStack(JUKEBOX_PROJECTOR_ITEM.get());
+            } 
+            Object reg = null;
+            String regField = "none";
+            for (java.lang.reflect.Field f : BuiltInRegistries.class.getDeclaredFields()) {
+                if (f.getName().toUpperCase().contains("CREATIVE")) { try { f.setAccessible(true); reg = f.get(null); regField = f.getName(); } catch (Throwable t) {} break; }
+            }
+            int changed = 0;
+            if (reg != null) {
+                java.lang.reflect.Method itM = null;
+                for (java.lang.reflect.Method m : reg.getClass().getMethods()) { if (m.getName().equals("iterator") && m.getParameterCount() == 0) { itM = m; break; } }
+                if (itM != null) {
+                    java.util.Iterator<?> tabs = (java.util.Iterator<?>) itM.invoke(reg);
+                    while (tabs.hasNext()) {
+                        Object tab = tabs.next();
+                        for (java.lang.reflect.Field f : tab.getClass().getDeclaredFields()) {
+                            if (!f.getName().toLowerCase().contains("displayitems")) continue;
+                            try {
+                                f.setAccessible(true);
+                                Object col = f.get(tab);
+                                if (!(col instanceof java.util.Collection)) continue;
+                                java.util.Collection<Object> cc = (java.util.Collection<Object>) col;
+                                boolean has = false;
+                                java.util.Iterator<Object> ci = cc.iterator();
+                                while (ci.hasNext()) {
+                                    Object s = ci.next();
+                                    if (s == null) continue;
+                                    try {
+                                        Object k = BuiltInRegistries.ITEM.getKey(((net.minecraft.world.item.ItemStack) s).getItem());
+                                        if (k != null && k.toString().contains("jukebox_projector")) {
+                                            has = true;
+                                            if (!on) { try { ci.remove(); changed++; } catch (Throwable t) { System.out.println("[Disc Jockey] reload remove FAILED: " + t); } }
+                                        }
+                                    } catch (Throwable t) {}
+                                }
+                                if (!on && has) djTabRef = tab; 
+                                if (on && !has && addStack != null && tab == djTabRef) {
+                                    try { cc.add(addStack); changed++; }
+                                    catch (Throwable t) {
+                                        try { java.util.List<Object> nl = new java.util.ArrayList<Object>(cc); nl.add(addStack); f.set(tab, nl); changed++; }
+                                        catch (Throwable t2) { System.out.println("[Disc Jockey] reload add FAILED: " + t2); }
+                                    }
+                                }
+                            } catch (Throwable t) { System.out.println("[Disc Jockey] reload tab FAILED: " + t); }
+                        }
+                    }
+                }
+            }
+            // 确证名: Minecraft.setScreenAndShow(Screen), 不是 setScreen/setGuiScreen.
+            Object scr = null;
+            java.lang.reflect.Field sf = null;
+            for (Class<?> k = client.getClass(); k != null && sf == null; k = k.getSuperclass()) { try { sf = k.getDeclaredField("screen"); } catch (Throwable t) {} }
+            if (sf != null) { try { sf.setAccessible(true); scr = sf.get(client); } catch (Throwable t) {} }
+            boolean refreshed = false;
+            if (scr != null) {
+                try { client.setScreenAndShow(null); client.setScreenAndShow((net.minecraft.client.gui.screens.Screen) scr); refreshed = true; }
+                catch (Throwable t) { System.out.println("[Disc Jockey] reload screen FAILED: " + t); }
+            }
+            System.out.println("[Disc Jockey] reload: on=" + on + " proj=" + (proj != null) + " stack=" + (addStack != null) +
+                " reg=" + regField + " changed=" + changed + " djTab=" + (djTabRef != null) + " screen=" + (scr == null ? "null" : scr.getClass().getSimpleName()) + " refreshed=" + refreshed);
+        } catch (Throwable t) { System.out.println("[Disc Jockey] reload FAILED: " + t); }
     }
 }

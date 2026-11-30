@@ -44,7 +44,7 @@ import org.slf4j.LoggerFactory;
 public class JukeboxProjectorItem extends Item {
     private static final Logger LOGGER = LoggerFactory.getLogger("Disc Jockey/JukeboxProjectorItem");
 
-    public static JukeboxProjectorItem INSTANCE; // 由 Main 在注册后赋值
+    public static JukeboxProjectorItem INSTANCE; 
     private static final String REMOTE_URL =
             "https://raw.githubusercontent.com/SQL-MC/Nbs/main/NoteBlocks/%E9%9F%B3%E4%B9%90%E5%8E%85.litematic";
     private static final String FILE_NAME = "音乐厅.litematic";
@@ -73,15 +73,24 @@ public class JukeboxProjectorItem extends Item {
             Minecraft.getInstance().execute(() -> IN_FLIGHT.remove(key));
             return InteractionResult.SUCCESS;
         }
+        
+        if (!projectorEnabled()) {
+            tellPlayer(ctx.getPlayer(), "disc_jockey.projectoraction.enable_jukeboxprojectitem");
+            System.out.println("[Disc Jockey] jukebox projector item disabled in config");
+            return InteractionResult.SUCCESS;
+        }
         if (ctx.getPlayer() != null && !ctx.getPlayer().getAbilities().instabuild) {
             ctx.getItemInHand().shrink(1);
         }
 
         BlockPos origin = ctx.getClickedPos().relative(ctx.getClickedFace());
         File local = getLocalFile();
+        
+        Song djSong = getCurrentSong();
+        if (djSong != null) { generateSongTemplate(level, origin, djSong); return InteractionResult.SUCCESS; }
         if (local.exists() && local.length() > 0) {
             LOGGER.info("[Disc Jockey] 使用本地模板: " + local.getAbsolutePath());
-            // ★ 服务端直接同步放置，不再丢回客户端线程
+            
             pasteLitematic(level, origin, local);
         } else {
             if (downloading) {
@@ -95,7 +104,7 @@ public class JukeboxProjectorItem extends Item {
                         downloading = false;
                         if (success) {
                             LOGGER.info("[Disc Jockey] 下载完成，开始放置");
-                            // 下载在后台线程完成，放置仍交回服务端 tick：用 server execute
+                            
                             level.getServer().execute(() -> pasteLitematic(level, origin, local));
                         } else {
                             LOGGER.info("[Disc Jockey] 下载失败，回退到自动生成模板");
@@ -114,12 +123,7 @@ public class JukeboxProjectorItem extends Item {
         return InteractionResult.SUCCESS;
     }
 
-    /**
-     * 解析并放置 litematic。
-     * 存储顺序 YZX；localOff = minCorner - regionPos；位压缩 bitsPerIndex=ceilLog2(palette)。
-     * 模板 Size=(13,17,-13) Pos=(0,0,12) -> localOff=(0,0,-13)
-     * ★ 本方法现在运行在服务端线程，直接 setBlock，不碰 Minecraft.getInstance()
-     */
+    
     public static void pasteLitematic(Level level, BlockPos origin, File file) {
         try (DataInputStream dis = new DataInputStream(
                 new java.util.zip.GZIPInputStream(Files.newInputStream(file.toPath())))) {
@@ -214,7 +218,7 @@ public class JukeboxProjectorItem extends Item {
                     stateList.add(state);
                 }
 
-                // ★ 服务端直接落块，一次性同步写完
+                
                 for (int k = 0; k < posList.size(); k++) {
                     level.setBlock(posList.get(k), stateList.get(k), 3);
                 }
@@ -277,7 +281,7 @@ public class JukeboxProjectorItem extends Item {
         return okNotes && okLeaves;
     }
 
-    // ===== readBlockState 容错（不再因属性解析失败吞非音符方块）=====
+    
     private static BlockState readBlockState(CompoundTag tag) {
         String name = tag.getString("Name").orElse("");
         if (name.isEmpty()) return null;
@@ -366,8 +370,9 @@ public class JukeboxProjectorItem extends Item {
         List<NoteBlockInstrument> instOrder = new ArrayList<>(used.keySet());
         instOrder.sort(java.util.Comparator.comparing(Object::toString));
         for (NoteBlockInstrument inst : instOrder) {
-            Block base = Note.INSTRUMENT_BLOCKS.get(inst);
-            if (base == null || base == Blocks.AIR) { unknownInstruments++; continue; }
+            Block base = waxed(Note.INSTRUMENT_BLOCKS.get(inst));
+            if (base == null) { unknownInstruments++; continue; }
+            if (base == Blocks.AIR) base = Blocks.DIRT; 
             List<Integer> noteList = new ArrayList<>(used.get(inst).keySet());
             Collections.sort(noteList);
             for (int row = 0; row < noteList.size(); row++) {
@@ -393,5 +398,44 @@ public class JukeboxProjectorItem extends Item {
             LOGGER.info("[Disc Jockey] 已保存: " + dest.getAbsolutePath() + " (" + dest.length() + " bytes)");
             return true;
         } catch (Exception e) { LOGGER.info("[Disc Jockey] 下载异常: " + e.getMessage()); return false; }
+    }
+
+    
+    private static boolean projectorEnabled() {
+        try {
+            java.lang.reflect.Field f = Class.forName("semmiedev.disc_jockey.Main").getField("config");
+            Object c = f.get(null);
+            if (c != null) { java.lang.reflect.Field ff = c.getClass().getField("enableJukeboxProjectorItem"); return ff.getBoolean(c); }
+        } catch (Throwable ignored) {}
+        try {
+            java.lang.reflect.Field f = Class.forName("semmiedev.disc_jockey.Config").getField("INSTANCE");
+            Object c = f.get(null);
+            if (c != null) { java.lang.reflect.Field ff = c.getClass().getField("enableJukeboxProjectorItem"); return ff.getBoolean(c); }
+        } catch (Throwable ignored) {}
+        return true;
+    }
+    private static Block waxed(Block base) {
+        if (base == null) return null;
+        try {
+            String s = base.toString().toLowerCase(); int i = s.indexOf("minecraft:");
+            String path = null;
+            if (i >= 0) { int e = i + 10; while (e < s.length()) { char ch = s.charAt(e); if ((ch>='a'&&ch<='z')||(ch>='0'&&ch<='9')||ch=='_') e++; else break; } path = s.substring(i+10, e); }
+            if (path == null || !path.contains("copper") || path.contains("waxed")) return base;
+            java.lang.reflect.Field wf = Blocks.class.getField("WAXED_" + path.toUpperCase());
+            Block w = (Block) wf.get(null);
+            if (w != null && w != Blocks.AIR) { System.out.println("[Disc Jockey] waxed " + path); return w; }
+        } catch (Throwable ignored) {}
+        return base;
+    }
+    private static void tellPlayer(net.minecraft.world.entity.player.Player p, String key) {
+        if (p == null) return;
+        try {
+            Object c = net.minecraft.network.chat.Component.class.getMethod("translatable", String.class).invoke(null, key);
+            for (Class<?> k = p.getClass(); k != null; k = k.getSuperclass())
+                for (java.lang.reflect.Method m : k.getDeclaredMethods())
+                    if ((m.getName().equals("displayClientMessage") || m.getName().equals("sendSystemMessage")) && m.getParameterCount() >= 1) {
+                        try { m.setAccessible(true); if (m.getParameterCount()==1) m.invoke(p,c); else m.invoke(p,c,false); return; } catch (Throwable ignored) {}
+                    }
+        } catch (Throwable ignored) {}
     }
 }

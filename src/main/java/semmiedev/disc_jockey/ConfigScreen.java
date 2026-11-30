@@ -6,20 +6,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-/**
- * NeoForge 26.3 配置界面。
- *
- * 替代 Fabric 的 AutoConfigClient.getConfigScreen(...)：
- * 原版是通过设置按钮打开配置屏，这里保留完全相同的入口与可改项，
- * 只是底层从 AutoConfig 换成 ModConfigSpec（Config.SPEC）。
- *
- * 只依赖已确认存在的 26.3 API：
- *   - Screen(Component)             构造
- *   - init() / clearWidgets() / addRenderableWidget()
- *   - GuiGraphicsExtractor.fill(int,int,int,int,int)
- *   - Button.builder(Component, Button.OnPress).bounds(x,y,w,h).build()
- *   - Button.setMessage(Component)
- */
+
 public class ConfigScreen extends Screen {
 
     private final Screen parent;
@@ -29,7 +16,7 @@ public class ConfigScreen extends Screen {
         this.parent = parent;
     }
 
-    // ==================== 布局 ====================
+    
 
     @Override
     protected void init() {
@@ -43,10 +30,12 @@ public class ConfigScreen extends Screen {
 
         Config c = Config.INSTANCE;
 
-        // ---------- 左列：开关 + 枚举 ----------
+        
         addToggle(leftX, y, "disableAsyncPlayback", c.disableAsyncPlayback, v -> c.disableAsyncPlayback = v);
         y += rowH;
         addToggle(leftX, y, "hideWarning", c.hideWarning, v -> c.hideWarning = v);
+        y += rowH;
+        addToggle(leftX, y, "enableJukeboxProjectorItem", c.enableJukeboxProjectorItem, v -> c.enableJukeboxProjectorItem = v);
         y += rowH;
         addToggle(leftX, y, "omnidirectionalNoteBlockSounds", c.omnidirectionalNoteBlockSounds,
                 v -> c.omnidirectionalNoteBlockSounds = v);
@@ -77,7 +66,7 @@ public class ConfigScreen extends Screen {
         addEnumButton(leftX, y, colW, "repeatMode", c.repeatMode,
                 Config.RepeatMode.values(), v -> c.repeatMode = v);
 
-        // ---------- 右列：数值 ----------
+        
         int ry = 40;
         addStepButton(rightX, ry, colW, "delayPlaybackStartBySecs",
                 c.delayPlaybackStartBySecs, 0.5f, 0.0f, 10.0f, v -> c.delayPlaybackStartBySecs = v);
@@ -97,7 +86,7 @@ public class ConfigScreen extends Screen {
         addStringCycleButton(rightX, ry, colW, "lyricsCommand", c.lyricsCommand,
                 new String[] { "msg", "tell", "w", "whisper" }, v -> c.lyricsCommand = v);
 
-        // ---------- 底部：完成 ----------
+        
         int doneW = 200;
         int doneX = (this.width - doneW) / 2;
         int doneY = Math.min(this.height - 30, 40 + 12 * rowH + 10);
@@ -108,11 +97,11 @@ public class ConfigScreen extends Screen {
                 .build());
     }
 
-    // ==================== 控件工厂 ====================
+    
 
     private void addToggle(int x, int y, String name, boolean value, java.util.function.Consumer<Boolean> setter) {
         addRenderableWidget(Button.builder(
-                label(name, String.valueOf(value)),
+                label("enableJukeboxProjectorItem".equals(name) ? Component.translatable("disc_jockey.projectoraction.enable_jukeboxprojectitem").getString() : name, String.valueOf(value)),
                 b -> {
                     setter.accept(!value);
                     Config.save();
@@ -206,7 +195,7 @@ public class ConfigScreen extends Screen {
     }
 
 
-    // ==================== 关闭 ====================
+    
 
     @Override
     public void onClose() {
