@@ -188,6 +188,84 @@ public class PianoKeyboardScreen extends Screen {
     private static final long PKT_INT = 50;
     
     private static final int MAX_MIDI_PKT_PER_TICK = 4;
+    // DJ_LIVE_TUNE: 缺音时现场调音队列. 照抄 Tuner.tickTuning 的 useItemOn + notePredictions, 但独立状态, 不污染 SONG_PLAYER.tuner
+    private static final class DjTuneTask {
+        BlockPos pos; int target, pred, id; boolean swing, tuned; long readyAt;
+        DjTuneTask(BlockPos p, int t, int pr, int i, boolean s) {
+            pos=p; target=t; pred=pr; id=i; swing=s; tuned=false; readyAt=-1L;
+        }
+    }
+    private final java.util.List<DjTuneTask> djTuneQ = new java.util.ArrayList<>();
+    private final java.util.Map<BlockPos,Integer> djPredNote = new java.util.HashMap<>();
+    private final java.util.Set<BlockPos> djTuneBusy = new java.util.HashSet<>();
+    private long djLastTuneAt = -1L;
+    /** 当前音色组没摆目标 note 时: 挑同组一个盒子现场调到目标音高, 调好再敲 */
+    private void djScheduleTune(int id, boolean swing) {
+        try {
+            int target = toBlockNote(id);
+            if (target < 0) return;
+            java.util.Map<Integer, BlockPos> want = djNbByInst.get(DJ_PK_INST[djPkInst]);
+            if (want == null || want.isEmpty()) { nbReady = false; return; }
+            Minecraft c = Minecraft.getInstance();
+            if (c == null || c.player == null || c.level == null || c.gameMode == null) return;
+            BlockPos best = null; int bestSteps = 99, bestCur = 0;
+            for (BlockPos p : want.values()) {
+                if (djTuneBusy.contains(p)) continue;
+                int cur = djPredNote.containsKey(p)
+                        ? djPredNote.get(p)
+                        : c.level.getBlockState(p).getValue(BlockStateProperties.NOTE);
+                int steps = (target - cur + 25) % 25;
+                if (steps < bestSteps) { bestSteps = steps; best = p; bestCur = cur; }
+            }
+            if (best == null) return;
+            for (DjTuneTask t : djTuneQ) {
+                if (t.pos.equals(best) && !t.tuned) { t.target = target; t.id = id; t.swing = swing; return; }
+            }
+            djTuneQ.add(new DjTuneTask(best, target, bestCur, id, swing));
+            djTuneBusy.add(best);
+            djPredNote.put(best, bestCur);
+        } catch (Throwable ignored) {}
+    }
+    /** 每 tick 推进: 一次一个右键调音包; 调完等同步窗口再敲 + 重登记到新 note */
+    private void djTickTune() {
+        try {
+            Minecraft c = Minecraft.getInstance();
+            if (c == null || c.player == null || c.level == null || c.gameMode == null) {
+                djTuneQ.clear(); djTuneBusy.clear(); return;
+            }
+            long now = System.currentTimeMillis();
+            if (now - djLastTuneAt >= PKT_INT) {
+                for (DjTuneTask t : djTuneQ) {
+                    if (t.tuned) continue;
+                    if (t.pred == t.target) { t.tuned = true; t.readyAt = now + 120L; break; }
+                    c.gameMode.useItemOn(c.player, InteractionHand.MAIN_HAND,
+                        new net.minecraft.world.phys.BlockHitResult(
+                            net.minecraft.world.phys.Vec3.atCenterOf(t.pos), Direction.UP, t.pos, false));
+                    t.pred = (t.pred + 1) % 25;
+                    djPredNote.put(t.pos, t.pred);
+                    djLastTuneAt = now;
+                    break;
+                }
+            }
+            java.util.Iterator<DjTuneTask> it = djTuneQ.iterator();
+            while (it.hasNext()) {
+                DjTuneTask t = it.next();
+                if (!t.tuned || now < t.readyAt) continue;
+                c.player.connection.send(new ServerboundPlayerActionPacket(
+                    ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, t.pos, Direction.UP, 0));
+                if (t.swing) c.player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+                NbsRecorder.onNoteBlockEvent(t.pos, 0L);
+                java.util.Map<Integer, BlockPos> want = djNbByInst.get(DJ_PK_INST[djPkInst]);
+                if (want != null) {
+                    want.values().removeIf(p -> p.equals(t.pos));
+                    want.put(t.target, t.pos);
+                }
+                djTuneBusy.remove(t.pos);
+                djPredNote.remove(t.pos);
+                it.remove();
+            }
+        } catch (Throwable ignored) {}
+    }
 
     private final List<Note> history = new ArrayList<>();
     private static final int HIST_MAX = 48;
@@ -462,12 +540,12 @@ public class PianoKeyboardScreen extends Screen {
                 if (inWorld) {
                     BlockPos djHp52 = m.player.blockPosition().offset((id % 3) - 1, 0, ((id / 3) % 3) - 1);
                     m.level.playSound(m.player, djHp52,
-                            SoundEvents.NOTE_BLOCK_HARP.value(), SoundSource.RECORDS, 2.0f, pitch + (id % 7) * 0.0011f);
+                            djPkSound(), SoundSource.RECORDS, 2.0f, pitch + (id % 7) * 0.0011f);
                     System.out.println("[DJ] Fallback HARP noteId=" + id + " pitch=" + pitch + " [world]");
                 } else {
                     
                     SimpleSoundInstance inst = SimpleSoundInstance.forUI(
-                        SoundEvents.NOTE_BLOCK_HARP.value(), 1.0f, pitch);
+                        djPkSound(), 1.0f, pitch);
                     m.getSoundManager().play(inst);
                     System.out.println("[DJ] Fallback HARP noteId=" + id + " pitch=" + pitch + " [mainmenu] inst=" + inst);
                 }
@@ -479,6 +557,20 @@ public class PianoKeyboardScreen extends Screen {
         return false;
     }
     
+    private static SoundEvent djPkSound() {
+        String k = DJ_PK_INST[djPkInst].toUpperCase(java.util.Locale.ROOT);
+        for (String fn : new String[]{"NOTE_BLOCK_" + k, "NOTE_BLOCK_IMITATE_" + k}) {
+            try {
+                Object v = SoundEvents.class.getDeclaredField(fn).get(null);
+                if (v instanceof SoundEvent se) return se;
+                if (v != null) {
+                    Object r = v.getClass().getMethod("value").invoke(v);
+                    if (r instanceof SoundEvent se2) return se2;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return SoundEvents.NOTE_BLOCK_HARP.value();
+    }
     private static void playQuiet(int id, float vol) {
         if (id < NOTE_ID_A0 || id > NOTE_ID_C8) return;
         Minecraft m = Minecraft.getInstance();
@@ -512,11 +604,11 @@ public class PianoKeyboardScreen extends Screen {
                 float pitch = clampF((float) Math.pow(2.0, (useCount - 12) / 12.0), 0.5f, 2.0f);
                 if (inWorld) {
                     m.level.playSound(m.player, m.player.blockPosition(),
-                            SoundEvents.NOTE_BLOCK_HARP.value(),
+                            djPkSound(),
                             SoundSource.RECORDS, 2.0f * vol, pitch);
                 } else {
                     m.getSoundManager().play(SimpleSoundInstance.forUI(
-                            SoundEvents.NOTE_BLOCK_HARP.value(), 1.0f, pitch));
+                            djPkSound(), 1.0f, pitch));
                 }
             }
         } catch (Throwable ignored) {}
@@ -569,57 +661,151 @@ public class PianoKeyboardScreen extends Screen {
         }
     }
 
+    // DJ_INST: 共用 NoteBlockEditScreen 的 disc_jockey.editor.instrument.* 翻译键
+        // DJ_INST16: 严格照抄 NoteBlockEditScreen.INST_SUFFIX, 共用 editor.instrument.* 翻译键
+        // DJ_STRICT_V2: 前16项与 INST_SUFFIX 一致, 铜喇叭4项见 DJ_COPPER20
+        // DJ_COPPER20: 前16项与你给的表/INST_SUFFIX 完全一致, 后4项复用编辑器现成翻译键
+    private static final String[] DJ_PK_INST = {
+        "harp", "bass", "basedrum", "snare", "hat", "guitar", "flute", "bell",
+        "chime", "xylophone", "iron_xylophone", "cow_bell", "didgeridoo", "bit",
+        "banjo", "pling", "trumpet", "trumpet_exposed", "trumpet_weathered", "trumpet_oxidized"
+    };
+    private static int djPkInst = 0;
+    private Button instBtn;
+    private static final java.util.Map<String, java.util.Map<Integer, BlockPos>> djNbByInst = new java.util.HashMap<>();
     private boolean isSurvival() {
         try {
             Minecraft mc = Minecraft.getInstance();
             if (mc.gameMode == null) return false;
             GameType m = mc.gameMode.getPlayerMode();
-            return m != null && m.isSurvival();
+            return m != null && m == GameType.SURVIVAL;
         } catch (Exception e) { return false; }
     }
 
+    /** DJ_FIX3: 非生存(创造/旁观/冒险)焊死外放按钮; 每 tick 同步, 中途切模式立刻失效 */
+    private void djSyncBroadcastButton() {
+        boolean ok = isSurvival();
+        if (sndBtn == null) return;
+        sndBtn.active = ok;
+        if (!ok && broadcast) {
+            broadcast = false;
+            sndBtn.setMessage(Component.translatable("disc_jockey.lit.7a3df366c5"));
+        }
+        if (instBtn != null) instBtn.active = ok;
+    }
+
     private void scanNB() {
+        // DJ_ATTR_FIRST: 以 vanilla NOTEBLOCK_INSTRUMENT 为准; 属性 harp/读不到时才用材料表兜底
         try {
             Minecraft c = Minecraft.getInstance();
             if (c.level == null || c.player == null) return;
             if (++scanTick % 40 != 0 && nbReady) return;
             nbCache.clear();
+            djNbByInst.clear();
             BlockPos p0 = c.player.blockPosition();
-            for (int dx = -8; dx <= 8; dx++)
-                for (int dy = -2; dy <= 2; dy++)
-                    for (int dz = -8; dz <= 8; dz++) {
+            int djCnt = 0;
+            for (int dx = -DJ_SCAN_R; dx <= DJ_SCAN_R; dx++)
+                for (int dy = -DJ_SCAN_R; dy <= DJ_SCAN_R; dy++)
+                    for (int dz = -DJ_SCAN_R; dz <= DJ_SCAN_R; dz++) {
                         BlockPos p = p0.offset(dx, dy, dz);
                         BlockState s = c.level.getBlockState(p);
                         if (s.getBlock() instanceof NoteBlock) {
                             int v = s.getValue(BlockStateProperties.NOTE);
+                            String djVan = "";
+                            try { djVan = String.valueOf(s.getValue(BlockStateProperties.NOTEBLOCK_INSTRUMENT))
+                                    .toLowerCase(java.util.Locale.ROOT); } catch (Throwable ignored) {}
+                            String djBelow = "";
+                            try { djBelow = String.valueOf(net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                                    .getKey(c.level.getBlockState(p.below()).getBlock())); } catch (Throwable ignored) {}
+                            String djMat = djInstOfBelow(p);
+                            String inst = null;
+                            for (String djK : DJ_PK_INST) {
+                                if (djK.equals(djVan) || djK.replace("_", "").equals(djVan.replace("_", ""))) { inst = djK; break; }
+                            }
+                            if (inst == null || inst.equals("harp")) {
+                                if (!djMat.equals("harp")) inst = djMat;
+                                else if (inst == null) inst = "harp";
+                            }
                             if (!nbCache.containsKey(v)) nbCache.put(v, p);
+                            djNbByInst.computeIfAbsent(inst, q -> new java.util.HashMap<>()).putIfAbsent(v, p);
+                            if (djCnt < 30) System.out.println("[DJ-SCAN2] " + p + " note=" + v
+                                    + " vanilla=" + djVan + " below=" + djBelow
+                                    + " material=" + djMat + " -> " + inst);
+                            djCnt++;
                         }
                     }
             nbReady = true;
-        } catch (Exception e) { e.printStackTrace(); }
-    }
+            System.out.println("[DJ-GROUPS2] " + djNbByInst);
+        } catch (Exception e) { System.out.println("[DJ-SCAN2] ERR " + e); }
+}
 
     
-    private static int toBlockNote(int id) {
-        int midi = id + 60;                  
-        while (midi < 54) midi += 12;        
-        while (midi > 78) midi -= 12;
-        return midi - 54;                    
-    }
+        /** DJ_OCT: 音符盒只有 0..24 (MIDI 54..78), 超出宁可不敲也绝不折叠八度 */
+        // 改这两个数即可调音域上限 (音符盒 note 0..24 = MIDI 54..78)
+    private static final int DJ_MIDI_LO = 54;
+    private static final int DJ_MIDI_HI = 78;
+    // DJ_SCAN_R: 三轴扫描半径, 与 DiscJockeyScreen/NoteBlockScanner 的 8 对齐
+    private static final int DJ_SCAN_R = 8;
 
-    private BlockPos findNB(int id) {
+private static int toBlockNote(int id) {
+        // DJ_RANGE_FIX: 键盘 -39..48 (MIDI 21..108) 全键可用
+        // 按 12 半音折叠进音符盒 54..78, 音名一致; 缺 note 交 djScheduleTune 现场调
+        int midi = id + 60;
+        while (midi < DJ_MIDI_LO) midi += 12;
+        while (midi > DJ_MIDI_HI) midi -= 12;
+        int n = midi - DJ_MIDI_LO;
+        if (n < 0 || n > 24) return -1;
+        return n;
+}
+
+        // DJ_INST16_MAP: 方块下方材料 -> 音色, 与 INST_CN 的 16 项一一对应
+    private static String djInstOfBelow(BlockPos p) {
+        // DJ_MATERIAL_SCAN: 严格按你给的 16 项材料表; 三个此前不响的判据提到最前
         try {
-            if (!nbReady) scanNB();
+            Minecraft c = Minecraft.getInstance();
+            if (c == null || c.level == null) return "harp";
+            BlockState djB = c.level.getBlockState(p.below());
+            String id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(djB.getBlock()).toString();
+            if (id.contains("bone_block")) return "xylophone";
+            if (id.contains("iron_block")) return "iron_xylophone";
+            if (id.contains("soul_sand")) return "cow_bell";
+            if (id.contains("sand") && !id.contains("stone")) return "snare";
+            if (id.contains("gold_block")) return "bell";
+            if (id.contains("packed_ice")) return "chime";
+            if (id.contains("clay")) return "flute";
+            if (id.contains("emerald_block")) return "bit";
+            if (id.contains("hay_block")) return "banjo";
+            if (id.contains("glowstone")) return "pling";
+            if (id.contains("pumpkin")) return "didgeridoo";
+            if (id.contains("glass")) return "hat";
+            if (id.contains("wool")) return "guitar";
+            if (id.contains("stone") || id.contains("deepslate") || id.contains("blackstone") || id.contains("nether_brick") || id.contains("cobble") || id.contains("bricks") || id.contains("tuff") || id.contains("basalt") || id.contains("andesite") || id.contains("diorite") || id.contains("granite")) return "basedrum";
+            if (id.contains("log") || id.contains("planks") || id.contains("wood") || id.contains("bamboo")) return "bass";
+            if (id.contains("oxidized_copper")) return "trumpet_oxidized";
+            if (id.contains("weathered_copper")) return "trumpet_weathered";
+            if (id.contains("exposed_copper")) return "trumpet_exposed";
+            if (id.contains("copper")) return "trumpet";
+            return "harp";
+        } catch (Throwable djT) { System.out.println("[DJ-BELOW] ERR " + djT); return "harp"; }
+}
+    private BlockPos findNB(int id) {
+        // DJ_MATERIAL_SCAN: 只从当前材料组取精确 note, 取不到交现场调音
+        try {
             int note = toBlockNote(id);
-            BlockPos p = nbCache.get(note);
-            if (p != null) return p;
-            
-            
-            if (note - 12 >= 0)  { p = nbCache.get(note - 12); if (p != null) return p; }
-            if (note + 12 <= 24) { p = nbCache.get(note + 12); if (p != null) return p; }
-        } catch (Exception e) {}
+            if (note < 0) return null;
+            if (!nbReady) scanNB();
+            String djG = DJ_PK_INST[djPkInst];
+            java.util.Map<Integer, BlockPos> want = djNbByInst.get(djG);
+            if (want == null || want.isEmpty()) {
+                System.out.println("[DJ-FIND] EMPTY group=" + djG);
+                nbReady = false; return null;
+            }
+            BlockPos r = want.get(note);
+            System.out.println("[DJ-FIND] " + djG + " note=" + note + " -> " + r);
+            return r;
+        } catch (Exception e) { System.out.println("[DJ-FIND] ERR " + e); }
         return null;
-    }
+}
 
     
     private void broadcastNB(int id) {
@@ -644,7 +830,7 @@ public class PianoKeyboardScreen extends Screen {
     private void sendNB(int id, boolean swing) {
         try {
             BlockPos t = findNB(id);
-            if (t == null) return;
+            if (t == null) { djScheduleTune(id, swing); return; }
             minecraft.player.connection.send(new ServerboundPlayerActionPacket(
                 ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, t, Direction.UP, 0));
             if (swing) minecraft.player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
@@ -674,6 +860,16 @@ public class PianoKeyboardScreen extends Screen {
                     })
                 .pos(rx - TS*2 - 4, TY).size(TS, TS).build();
             addRenderableWidget(sndBtn);
+            // DJ_INST_ROW2: 共用 editor.instrument.* 翻译键, 永远贴外放/X 正下方
+            instBtn = Button.builder(
+                    Component.translatable("disc_jockey.editor.instrument." + DJ_PK_INST[djPkInst]),
+                    b -> {
+                        djPkInst = (djPkInst + 1) % DJ_PK_INST.length;
+                        b.setMessage(Component.translatable("disc_jockey.editor.instrument." + DJ_PK_INST[djPkInst]));
+                        playQuiet(12, 0.5f);
+                    })
+                .pos(rx - TS*2 - 4, TY + TS + 4).size(TS * 2 + 4, TS).build();
+            addRenderableWidget(instBtn);
 
             addRenderableWidget(Button.builder(Component.translatable("disc_jockey.lit.02129bb861"), b -> {
                 if (MIDI_REC.isRecording()) {
@@ -681,7 +877,7 @@ public class PianoKeyboardScreen extends Screen {
                     boolean ok = MIDI_REC.stopAndSave(path);
                     System.out.println("[DJ] MIDI auto-save on close=" + ok + " path=" + path);
                 }
-                nbReady = false; nbCache.clear();
+                nbReady = false; nbCache.clear(); djNbByInst.clear();
                 Main.setScreenCompatStatic(minecraft, parent);
             }).pos(rx - TS, TY).size(TS, TS).build());
 
@@ -774,7 +970,7 @@ public class PianoKeyboardScreen extends Screen {
                         }
                         
                         nbReady = false;
-                        nbCache.clear();
+                        nbCache.clear(); djNbByInst.clear();
                         Main.setScreenCompatStatic(minecraft, null);
                     })
                     .pos(rx - TS*2 - 4 - REC_NBS_W - 4, TY)
@@ -785,7 +981,7 @@ public class PianoKeyboardScreen extends Screen {
             addRenderableWidget(Button.builder(Component.translatable("disc_jockey.lit.5610501925"), b -> addDisp(+1)).pos(KX+ICON+4, BY).size(ICON, ICON).build());
             addRenderableWidget(Button.builder(Component.translatable("disc_jockey.lit.b713e6323a"), b -> setDisp(4)).pos(KX+(ICON+4)*2, BY).size(ICON*2, ICON).build());
             addRenderableWidget(Button.builder(Component.translatable("disc_jockey.lit.d22bcc369c"), b -> history.clear()).pos(KX+(ICON+4)*4, BY).size(ICON, ICON).build());
-            addRenderableWidget(Button.builder(Component.translatable("disc_jockey.lit.6ee47cc450"), b -> { nbCache.clear(); nbReady=false; scanNB(); }).pos(KX+(ICON+4)*5+ICON, BY).size(ICON, ICON).build());
+            addRenderableWidget(Button.builder(Component.translatable("disc_jockey.lit.6ee47cc450"), b -> { nbCache.clear(); djNbByInst.clear(); nbReady=false; scanNB(); }).pos(KX+(ICON+4)*5+ICON, BY).size(ICON, ICON).build());
 
             // ==================== \u5f55\u5236\u81ea\u5b9a\u4e49\uff1a\u534a\u5f84(\u76f4\u63a5\u8f93\u5165) / \u901f\u5ea6 / \u6587\u4ef6\u540d ====================
             // \u534a\u5f84\u8303\u56f4 1..64\uff1a\u53ef\u70b9 - / + \u5fae\u8c03\uff0c\u4e5f\u53ef\u5728\u6846\u91cc\u76f4\u63a5\u952e\u5165\u4efb\u610f\u503c
@@ -835,7 +1031,36 @@ public class PianoKeyboardScreen extends Screen {
             recNameBox.setResponder(t -> NbsRecorder.setCustomName(t));
             addRenderableWidget(recNameBox);
         } catch (Exception e) { e.printStackTrace(); }
-    }
+    
+            // DJ_LAYOUT3: 右组(外放/X/录制NBS/音色)保持右上角, 左组仅窄屏缩宽避让
+            try {
+                int djRightStart = (width - 10) - TS*2 - 4 - REC_NBS_W - 4;
+                int djLeftEnd = REC_BTN_X + REC_BTN_W + 4 + 60 + 4 + 90;
+                if (djLeftEnd + 4 > djRightStart) {
+                    double djK = (double) Math.max(90, djRightStart - 4 - REC_BTN_X)
+                            / (double) (REC_BTN_W + 4 + 60 + 4 + 90);
+                    int djX = REC_BTN_X;
+                    if (recBtn != null) {
+                        int w = Math.max(20, (int) (REC_BTN_W * djK));
+                        try { Button.class.getMethod("setWidth", int.class).invoke(recBtn, w); } catch (Throwable ignored) {}
+                        recBtn.setPosition(djX, TY); djX += w + 2;
+                    }
+                    if (playMidiButton != null) {
+                        int w = Math.max(20, (int) (60 * djK));
+                        try { Button.class.getMethod("setWidth", int.class).invoke(playMidiButton, w); } catch (Throwable ignored) {}
+                        playMidiButton.setPosition(djX, TY); djX += w + 2;
+                    }
+                    if (midiFileButton != null) {
+                        int w = Math.max(20, (int) (90 * djK));
+                        try { Button.class.getMethod("setWidth", int.class).invoke(midiFileButton, w); } catch (Throwable ignored) {}
+                        midiFileButton.setPosition(djX, TY);
+                    }
+                }
+                if (instBtn != null && sndBtn != null) {
+                    instBtn.setPosition(sndBtn.getX(), sndBtn.getY() + TS + 4);
+                }
+            } catch (Throwable djT3) { System.out.println("[DJ] layout3 skip: " + djT3); }
+}
 
 
     
@@ -943,6 +1168,8 @@ public class PianoKeyboardScreen extends Screen {
             history.clear(); history.addAll(nh);
 
             scanNB();
+            djTickTune();
+            djSyncBroadcastButton();
             boolean k0 = heldKeys.contains(30); // SDL_SCANCODE_1 ('0'键在26.3下不可靠，改用 scancode)
             if (k0 && !keyState.getOrDefault("K0", false)) {
                 System.out.println("[DJ] 0 -> C4 reset");
@@ -985,7 +1212,7 @@ public class PianoKeyboardScreen extends Screen {
                     System.out.println("[DJ] MIDI auto-save on ESC=" + ok + " path=" + path);
                     if (recBtn != null) updateRecBtnColor(recBtn);
                 }
-                nbReady = false; nbCache.clear();
+                nbReady = false; nbCache.clear(); djNbByInst.clear();
                 Main.setScreenCompatStatic(minecraft, parent);
             }
             keyState.put("ESC", esc);

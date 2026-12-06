@@ -5,15 +5,11 @@
   "name": "Disc Jockey Plus",
   "description": "Play note block songs in Minecraft 26.2+",
   "authors": ["SQL_MC",
-  "SRomanceS"
-  ],
-  "contributors": [
     "SemmieDev",
+    "SRomanceS",
     "EnderKill98"
   ],
-  "coder":["SRomanceS",
-  "SQL_MC",
-  "YuanBaoAI"
+  "contributors": [
   ],
   "contact": {
 		"homepage": "https://modrinth.com/mod/disc-jockey-plus",

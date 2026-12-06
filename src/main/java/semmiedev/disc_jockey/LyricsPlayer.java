@@ -31,6 +31,9 @@ public final class LyricsPlayer implements ClientTickEvents.StartLevelTick {
 
     
     private static Song currentSong() {
+        Song djG = semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djGlobalLrcSong();
+        if (djG != null) return djG;
+
         if (Main.SONG_PLAYER.running && Main.SONG_PLAYER.song != null) return Main.SONG_PLAYER.song;
         if (Main.PREVIEWER.isRunning() && Main.PREVIEWER.getSong() != null) return Main.PREVIEWER.getSong();
         return null;
@@ -38,6 +41,9 @@ public final class LyricsPlayer implements ClientTickEvents.StartLevelTick {
 
     
     private static long currentSongTimeMillis() {
+        long djM = semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djGlobalLrcMillis();
+        if (djM >= 0L) return djM;
+
         if (Main.SONG_PLAYER.running && Main.SONG_PLAYER.song != null) {
             return (long) (Main.SONG_PLAYER.getSongElapsedSeconds() * 1000);
         }
