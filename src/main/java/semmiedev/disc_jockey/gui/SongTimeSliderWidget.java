@@ -40,12 +40,20 @@ public class SongTimeSliderWidget extends AbstractSliderButton {
 
     private static Song activeSong() {
         try {
+            Song djG = semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djGlobalLrcSong();
+            if (djG != null) return djG;
+        } catch (Throwable ignored) {}
+        try {
             if (previewActive()) return Main.PREVIEWER.getInstance().getSong();
         } catch (Throwable ignored) {}
         return Main.SONG_PLAYER.song;
     }
 
     private static double elapsedSeconds() {
+        try {
+            long djM = semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djGlobalLrcMillis();
+            if (djM >= 0L) return djM / 1000.0D;
+        } catch (Throwable ignored) {}
         try {
             if (previewActive()) {
                 Song s = Main.PREVIEWER.getInstance().getSong();
@@ -62,7 +70,7 @@ public class SongTimeSliderWidget extends AbstractSliderButton {
             setMessage(Component.empty());
             return;
         }
-        String prefix = previewActive() ? "\u266a " : "";
+        String prefix = (semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djGlobalLrcSong() != null) ? "§6● " : (previewActive() ? "\u266a " : "");
         
         String djSongName = (song.displayName != null && !song.displayName.isEmpty())
                 ? song.displayName : song.fileName;
@@ -72,8 +80,35 @@ public class SongTimeSliderWidget extends AbstractSliderButton {
                 + formatTimestamp((int) song.getLengthInSeconds())));
     }
 
+    // DJ_SEEK_DEBOUNCE: 拖动期间只记目标, 松手稳定后提交一次 seek
+    private long djLastUserMs = -1L;
+    private double djPendingValue = -1D;
+    private boolean djUserDragging() {
+        long djNow = System.currentTimeMillis();
+        if (djLastUserMs >= 0L && (djNow - djLastUserMs) < 220L) return true;
+        if (djPendingValue >= 0D) {
+            double djV = djPendingValue;
+            djPendingValue = -1D; djLastUserMs = djNow;
+            try {
+                Song djG = semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djGlobalLrcSong();
+                if (djG != null)
+                    semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djGlobalSeekMillis(
+                            (long) (djV * djG.getLengthInSeconds() * 1000.0D));
+            } catch (Throwable ignored) {}
+            return true;
+        }
+        return false;
+    }
+
     @Override
     protected void applyValue() {
+        try {
+            Song djGs = semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djGlobalLrcSong();
+            if (djGs != null) {
+                djPendingValue = value; djLastUserMs = System.currentTimeMillis();
+                return;
+            }
+        } catch (Throwable ignored) {}
         if (previewActive()) {
             Song s = Main.PREVIEWER.getInstance().getSong();
             double total = s.getLengthInSeconds();
@@ -94,6 +129,7 @@ public class SongTimeSliderWidget extends AbstractSliderButton {
         double v = elapsed / total;
         if (v < 0) v = 0;
         if (v > 1) v = 1;
+        if (djUserDragging()) { updateMessage(); return; }
         value = v;
         updateMessage();
     }

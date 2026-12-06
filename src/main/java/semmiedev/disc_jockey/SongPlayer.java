@@ -73,6 +73,21 @@ public class SongPlayer implements Main.TickListener {
     }
 
     public synchronized void start(Song song) {
+        semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djYieldGlobal(); // DJ_YIELD_LOCAL
+
+        // DJ_MODE_GUARD: 按钮/双击列表/命令/续播 统一模式检查
+        try {
+            net.minecraft.client.Minecraft djMc = net.minecraft.client.Minecraft.getInstance();
+            if (djMc != null && djMc.gameMode != null && djMc.gameMode.getPlayerMode() != null
+                    && djMc.gameMode.getPlayerMode() != net.minecraft.world.level.GameType.SURVIVAL) {
+                djMc.gui.chatListener().handleSystemMessage(
+                        net.minecraft.network.chat.Component.translatable(Main.MOD_ID + ".player.invalid_game_mode",
+                                djMc.gameMode.getPlayerMode().getLongDisplayName())
+                                .withStyle(net.minecraft.ChatFormatting.RED), false);
+                return;
+            }
+        } catch (Throwable ignored) {}
+
         if (!Main.config.hideWarning && !warned) {
             Minecraft.getInstance().gui.chatListener().handleSystemMessage(
                     Component.translatable("disc_jockey.warning").withStyle(ChatFormatting.BOLD, ChatFormatting.RED), false);
@@ -242,7 +257,7 @@ public class SongPlayer implements Main.TickListener {
         while (running && !paused) {
             Minecraft client = Minecraft.getInstance();
             GameType gameMode = client.gameMode == null ? null : client.gameMode.getPlayerMode();
-            if (gameMode == null || !gameMode.isSurvival()) {
+            if (gameMode == null || gameMode != GameType.SURVIVAL) {
                 client.gui.chatListener().handleSystemMessage(
                         Component.translatable(Main.MOD_ID + ".player.invalid_game_mode",
                                         gameMode == null ? "unknown" : gameMode.getLongDisplayName())
@@ -393,6 +408,17 @@ public class SongPlayer implements Main.TickListener {
         if (world == null || client.level == null || client.player == null) return;
         if (song == null || !running) return;
 
+        // DJ_MODE_BLOCK: 非生存模式绝不调音/敲击音符盒 (ADVENTURE 也算非生存)
+        try {
+            net.minecraft.world.level.GameType djGm = client.gameMode == null ? null : client.gameMode.getPlayerMode();
+            if (djGm != null && djGm != net.minecraft.world.level.GameType.SURVIVAL) {
+                client.gui.chatListener().handleSystemMessage(
+                        Component.translatable(Main.MOD_ID + ".player.invalid_game_mode", djGm.getLongDisplayName())
+                                .withStyle(ChatFormatting.RED), false);
+                stop();
+                return;
+            }
+        } catch (Throwable ignored) {}
         tuner.cleanup();
 
         if (!tuner.isSongSelected()) {

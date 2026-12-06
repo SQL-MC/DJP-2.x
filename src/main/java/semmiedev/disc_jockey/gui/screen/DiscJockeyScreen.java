@@ -266,10 +266,34 @@ public class DiscJockeyScreen extends Screen {
     private Button globalPlayButton;
     private static volatile boolean globalFeedbackMuted = false;
     private static volatile boolean globalPlaying = false;
+    private static volatile long djGlobalSeekMs = -1L;
+    public static void djGlobalSeekMillis(long ms) {
+        if (!globalPlaying || ms < 0L) return;
+        djGlobalSeekMs = ms;
+        try {
+            java.lang.reflect.Field djF = DiscJockeyScreen.class.getDeclaredField("djGlobalT0");
+            djF.setAccessible(true);
+            if (djF.getLong(null) >= 0L) djF.setLong(null, System.currentTimeMillis() - ms);
+        } catch (Throwable ignored) {}
+    }
+    public static long djConsumeGlobalSeekMs() {
+        long v = djGlobalSeekMs; djGlobalSeekMs = -1L; return v;
+    }
+    public static void djYieldGlobal() { if (globalPlaying) stopGlobalPlay(); }
     private static Thread globalPlayThread = null;
     
     private static String globalPlaySongName = null;
     private static volatile Song globalPlaySong = null;
+    private static volatile long djGlobalT0 = -1L;
+    public static Song djGlobalLrcSong() { return globalPlaying ? globalPlaySong : null; }
+    public static long djGlobalLrcMillis() {
+        if (!globalPlaying || djGlobalT0 < 0L) return -1L;
+        return System.currentTimeMillis() - djGlobalT0;
+    }
+    private static Song djActiveSong() {
+        Song g = djGlobalLrcSong();
+        return g != null ? g : Main.SONG_PLAYER.song;
+    }
 
     
     
@@ -337,7 +361,7 @@ public class DiscJockeyScreen extends Screen {
     
 
     private void adjustLyricsOffset(long delta) {
-        Song playing = Main.SONG_PLAYER.song;
+        Song playing = djActiveSong();
         if (playing == null || playing.lyrics == null) {
             this.minecraft.gui.chatListener().handleSystemMessage(
                     Component.translatable("disc_jockey.lit.270010db7c"), false);
@@ -363,7 +387,7 @@ public class DiscJockeyScreen extends Screen {
     private void refreshOffsetDisplay() {
         if (lyricsOffsetEditBox == null) return;
         if (lyricsOffsetEditBox.isFocused()) return;   
-        Song playing = Main.SONG_PLAYER.song;
+        Song playing = djActiveSong();
         long offset = (playing != null && playing.lyrics != null) ? playing.lyrics.offsetMillis() : 0L;
         lyricsOffsetEditBox.setValue(String.format("%+d", offset));
     }
@@ -408,11 +432,13 @@ public class DiscJockeyScreen extends Screen {
                         Component.translatable(Main.MOD_ID + ".screen.please_select_song"), false);
                 return;
             }
-            // 创造模式无法放置/敲击音符盒，直接提示而不是静默失败
-            if (minecraft.gameMode != null
-                    && minecraft.gameMode.getPlayerMode() == net.minecraft.world.level.GameType.CREATIVE) {
+            // 非生存模式统一提示，冒险/旁观/创造共用同一翻译键
+            if (minecraft.gameMode != null && minecraft.gameMode.getPlayerMode() != null
+                    && minecraft.gameMode.getPlayerMode() != net.minecraft.world.level.GameType.SURVIVAL) {
                 minecraft.gui.chatListener().handleSystemMessage(
-                        Component.translatable("disc_jockey.lit.82c56c972a"), false);
+                        Component.translatable(Main.MOD_ID + ".player.invalid_game_mode",
+                                minecraft.gameMode.getPlayerMode().getLongDisplayName())
+                                .withStyle(net.minecraft.ChatFormatting.RED), false);
                 return;
             }
             Main.SONG_PLAYER.start(e.song);
@@ -596,7 +622,7 @@ public class DiscJockeyScreen extends Screen {
         lyricsOffsetEditBox.setResponder(text -> {
             try {
                 long ms = Long.parseLong(text.replaceAll("[^+-?\\d]", ""));
-                Song playing = Main.SONG_PLAYER.song;
+                Song playing = djActiveSong();
                 if (playing != null && playing.lyrics != null) {
                     playing.lyrics.setOffsetMillis(ms);
                     saveConfig();
@@ -1085,6 +1111,7 @@ public class DiscJockeyScreen extends Screen {
         String name = (song.displayName != null) ? song.displayName : song.fileName;
         globalPlaySongName = name;
         globalPlaySong = song;
+        djGlobalT0 = System.currentTimeMillis();
         muteCommandFeedback();   
         globalChat(2, "§a[DiscJockey] 开始全局广播：" + name + "（需要管理员权限）");
         globalChat(3, "§7[DiscJockey] 关闭菜单不会停止广播；重新打开 DJ 界面点同一按钮即可停止");
@@ -1093,6 +1120,14 @@ public class DiscJockeyScreen extends Screen {
             try {
                 long t0 = System.currentTimeMillis();
                 for (int t = 0; t <= fMax && globalPlaying; t++) {
+                    long djSk = djConsumeGlobalSeekMs();
+                    if (djSk >= 0L) {
+                        t0 = System.currentTimeMillis() - djSk;
+                        t = (int) (djSk / tickMs);
+                        if (t < 0) t = 0;
+                        if (t > fMax) t = fMax;
+                    }
+
                     java.util.List<int[]> at = byTick.get(t);
                     if (at != null) {
                         int sent = 0;
@@ -1131,6 +1166,7 @@ public class DiscJockeyScreen extends Screen {
         }
         globalPlaySongName = null;
         globalPlaySong = null;
+        djGlobalT0 = -1L;
         resetGlobalLevels();          
         restoreCommandFeedback();     
         globalChat(2, "§7[DiscJockey] 已停止全局广播");
@@ -1150,7 +1186,7 @@ public class DiscJockeyScreen extends Screen {
         try {
             boolean localPreview = Previewer.running
                     && songNoteCount(Previewer.getInstance().getSong()) > 0
-                    && !globalSpectrumActive;
+                    && Main.PREVIEWER.getInstance().getSong() != globalPlaySong;
             boolean localSong = Main.SONG_PLAYER != null && Main.SONG_PLAYER.running;
             if (localPreview || localSong) {
                 globalChat(2, "\u00a77[DiscJockey] 检测到本地播放，已停止全局广播");
@@ -1770,12 +1806,14 @@ public class DiscJockeyScreen extends Screen {
         
                 
         try {
-            Song djLySong = (Main.SONG_PLAYER.running && Main.SONG_PLAYER.song != null)
-                    ? Main.SONG_PLAYER.song : Main.PREVIEWER.getInstance().getSong();
+            Song djLySong = djActiveSong();
+            if (djLySong == null) djLySong = Main.PREVIEWER.getInstance().getSong();
             if (djLySong != null && djLySong.lyrics != null) {
-                long djLyMs = (Main.SONG_PLAYER.running && Main.SONG_PLAYER.song == djLySong)
-                        ? (long) (Main.SONG_PLAYER.getSongElapsedSeconds() * 1000.0)
-                        : (long) djLySong.ticksToMilliseconds(Main.PREVIEWER.getInstance().getTick());
+                long djGm = djGlobalLrcMillis();
+                long djLyMs = djGm >= 0L ? djGm
+                        : (Main.SONG_PLAYER.running && Main.SONG_PLAYER.song == djLySong)
+                                ? (long) (Main.SONG_PLAYER.getSongElapsedSeconds() * 1000.0)
+                                : (long) djLySong.ticksToMilliseconds(Main.PREVIEWER.getInstance().getTick());
                 int djLyIdx = djLySong.lyrics.indexAt(djLyMs);
                 
                 int djLyX = 10, djLyY = 155;
@@ -1899,9 +1937,9 @@ public class DiscJockeyScreen extends Screen {
         return null;
     }
 
-    private void djRefresh263() {
+        private void djRefresh263() {
         boolean has = djSel263() != null;
-        String[] need = { "editButton", "exportMidiButton", "globalPlayButton" };
+        String[] need = { "editButton", "exportMidiButton" };
         for (String n : need) djBool263(n, "active", has);
         djBool263("exportWavButton", "active", has && !djWavBusy263);
         // DJ_GUI48: lit only when there is a song to start OR global play/preview
@@ -1928,10 +1966,14 @@ public class DiscJockeyScreen extends Screen {
                 }
             }
         } catch (Throwable djOuterIgnored) {}
-        djBool263("playButton", "active", has || djRun);
+        djBool263("playButton", "active", ((has || djRun)) && !djWeldPlay263());
         djBool263("previewButton", "active", has || djRun);
         djBool263("stopButton", "active", djRun);
-    }
+        djBool263("globalPlayButton", "active", ((has || djRun || globalPlaying)) && !djWeldGlobal263());
+
+        if (djWeldPlay263() && playButton != null) playButton.active = false;
+        if (djWeldGlobal263() && globalPlayButton != null) globalPlayButton.active = false; // DJ_WELD_ACTIVE
+}
 
     private void djHeal263() {
         try {
@@ -2048,7 +2090,7 @@ public class DiscJockeyScreen extends Screen {
             }
             songListWidget.safeReplaceEntries(entries);
         }
-    }
+}
 
     
     private void renderSpectrum(GuiGraphicsExtractor context, int screenWidth, int screenHeight) {
@@ -2413,4 +2455,29 @@ public class DiscJockeyScreen extends Screen {
         } catch (Throwable ig) {}
         return false;
     }
+    /** DJ_WELD_MATRIX: 主菜单 = 拿不到 level/player/gameMode */
+    private boolean djInMenu263() {
+        try {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            return mc == null || mc.level == null || mc.player == null || mc.gameMode == null;
+        } catch (Throwable ignored) { return true; }
+    }
+    /** 播放: 主菜单 或 进世界后非生存 都焊死 */
+    private boolean djWeldPlay263() {
+        if (djInMenu263()) return true;
+        try {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            return mc.gameMode.getPlayerMode() == null
+                    || mc.gameMode.getPlayerMode() != net.minecraft.world.level.GameType.SURVIVAL;
+        } catch (Throwable ignored) { return true; }
+    }
+    /** 全局播放: 只在主菜单焊死; 进世界后任何模式都放行 */
+    private boolean djWeldGlobal263() { return djInMenu263(); }
+    /** 只在需要时置灰, 生存模式完全不干预 (保住 ⑦ 重开GUI常亮 / 预览) */
+    private void djClampMatrix263() {
+        if (djWeldPlay263() && playButton != null) playButton.active = false;
+        if (djWeldGlobal263() && globalPlayButton != null) globalPlayButton.active = false;
+        // previewButton / playPauseButton / stopButton 一律不焊
+    }
+
 }

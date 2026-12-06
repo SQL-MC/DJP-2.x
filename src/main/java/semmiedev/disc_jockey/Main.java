@@ -516,47 +516,51 @@ public class Main {
         if (on) return;
         if (++djRefundCooldown < 20) return;
         djRefundCooldown = 0;
-        
         if (!client.hasSingleplayerServer()) return;
-        net.minecraft.client.server.IntegratedServer srv = client.getSingleplayerServer();
+        final net.minecraft.client.server.IntegratedServer srv = client.getSingleplayerServer();
         if (srv == null || client.player == null) return;
-        net.minecraft.server.level.ServerPlayer sp = srv.getPlayerList().getPlayer(client.player.getUUID());
-        if (sp == null) return;
-        net.minecraft.world.entity.player.Inventory inv = sp.getInventory();
-        int total = 0;
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            net.minecraft.world.item.ItemStack st = inv.getItem(i);
-            if (st.isEmpty()) continue;
-            String id = BuiltInRegistries.ITEM.getKey(st.getItem()).toString();
-            if (!id.contains("jukebox_projector")) continue;
-            total += st.getCount();
-            inv.removeItem(i, st.getCount());
-        }
-        if (total <= 0) return;
-        // DJ_FIX5: placeItemBackInInventory 需 Prediction, 改用 Container.setItem 塞入; 不调 getMaxStackSize / setCount.
-        net.minecraft.world.item.Item[] djMats = { net.minecraft.world.item.Items.NETHERITE_INGOT, net.minecraft.world.item.Items.JUKEBOX };
-        int[] djCounts = { total * 6, total * 3 };
-        for (int djM = 0; djM < 2; djM++) {
-            int djLeft = djCounts[djM];
-            net.minecraft.world.item.Item djMat = djMats[djM];
-            for (int djI = 0; djI < inv.getContainerSize() && djLeft > 0; djI++) {
-                net.minecraft.world.item.ItemStack djCur = inv.getItem(djI);
-                if (!djCur.isEmpty() && djCur.getItem() == djMat && djCur.getCount() < 64) {
-                    int djAdd = Math.min(djLeft, 64 - djCur.getCount());
-                    inv.setItem(djI, new net.minecraft.world.item.ItemStack(djMat, djCur.getCount() + djAdd));
-                    djLeft -= djAdd;
+        // DJ_CME_FIX: 投递到服务端线程, 避免渲染线程改容器时 advancement 触发器 HashMap 并发修改.
+        srv.execute(() -> {
+            try {
+                if (client.player == null) return;
+                net.minecraft.server.level.ServerPlayer sp = srv.getPlayerList().getPlayer(client.player.getUUID());
+                if (sp == null) return;
+                net.minecraft.world.entity.player.Inventory inv = sp.getInventory();
+                int total = 0;
+                for (int i = 0; i < inv.getContainerSize(); i++) {
+                    net.minecraft.world.item.ItemStack st = inv.getItem(i);
+                    if (st.isEmpty()) continue;
+                    String id = BuiltInRegistries.ITEM.getKey(st.getItem()).toString();
+                    if (!id.contains("jukebox_projector")) continue;
+                    total += st.getCount();
+                    inv.removeItem(i, st.getCount());
                 }
-            }
-            for (int djI = 0; djI < inv.getContainerSize() && djLeft > 0; djI++) {
-                if (inv.getItem(djI).isEmpty()) {
-                    int djAdd = Math.min(djLeft, 64);
-                    inv.setItem(djI, new net.minecraft.world.item.ItemStack(djMat, djAdd));
-                    djLeft -= djAdd;
+                if (total <= 0) return;
+                net.minecraft.world.item.Item[] djMats = { net.minecraft.world.item.Items.NETHERITE_INGOT, net.minecraft.world.item.Items.JUKEBOX };
+                int[] djCounts = { total * 6, total * 3 };
+                for (int djM = 0; djM < 2; djM++) {
+                    int djLeft = djCounts[djM];
+                    net.minecraft.world.item.Item djMat = djMats[djM];
+                    for (int djI = 0; djI < inv.getContainerSize() && djLeft > 0; djI++) {
+                        net.minecraft.world.item.ItemStack djCur = inv.getItem(djI);
+                        if (!djCur.isEmpty() && djCur.getItem() == djMat && djCur.getCount() < 64) {
+                            int djAdd = Math.min(djLeft, 64 - djCur.getCount());
+                            inv.setItem(djI, new net.minecraft.world.item.ItemStack(djMat, djCur.getCount() + djAdd));
+                            djLeft -= djAdd;
+                        }
+                    }
+                    for (int djI = 0; djI < inv.getContainerSize() && djLeft > 0; djI++) {
+                        if (inv.getItem(djI).isEmpty()) {
+                            int djAdd = Math.min(djLeft, 64);
+                            inv.setItem(djI, new net.minecraft.world.item.ItemStack(djMat, djAdd));
+                            djLeft -= djAdd;
+                        }
+                    }
                 }
-            }
-        }
-        sp.containerMenu.broadcastFullState();
-        System.out.println("[Disc Jockey] refunded " + total + " projector(s) on integrated server: +" + (total * 6) + " netherite_ingot, +" + (total * 3) + " jukebox");
+                sp.containerMenu.broadcastFullState();
+                System.out.println("[Disc Jockey] refunded " + total + " projectors on server thread: +" + (total * 6) + " netherite_ingot, +" + (total * 3) + " jukebox");
+            } catch (Throwable t) { System.out.println("[Disc Jockey] refund FAILED: " + t); }
+        });
     }
 
     
