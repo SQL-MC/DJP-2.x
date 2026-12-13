@@ -1,5 +1,6 @@
 package semmiedev.disc_jockey;
 
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -52,7 +53,7 @@ public class HotReloadSongs {
             Minecraft.getInstance().execute(() -> {
                 SongLoader.loadSongs();
                 Minecraft.getInstance().gui.chatListener().handleSystemMessage(
-                        Component.literal("§b[Disc Jockey] §f检测到歌曲变动，已刷新列表"),
+                        Component.translatable("disc_jockey.lit.3770878895"),
                         true
                 );
             });

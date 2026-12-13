@@ -26,7 +26,7 @@ public record Note(NoteBlockInstrument instrument, byte note) {
              | ((long) (b & 0xFF) << NOTE_SHIFT);
     }
 
-    // ---- NBS 版本映射表 ----
+    
     public static final NoteBlockInstrument[] NBS_V0 = new NoteBlockInstrument[]{
         NoteBlockInstrument.HARP,
         NoteBlockInstrument.BASS,
@@ -57,7 +57,30 @@ public record Note(NoteBlockInstrument instrument, byte note) {
         NoteBlockInstrument.BIT,
         NoteBlockInstrument.BANJO,
         NoteBlockInstrument.PLING,
+        NoteBlockInstrument.TRUMPET,
+        NoteBlockInstrument.TRUMPET_EXPOSED,
+        NoteBlockInstrument.TRUMPET_WEATHERED,
+        NoteBlockInstrument.TRUMPET_OXIDIZED,
     };
+
+
+    
+    public static final int VANILLA_COUNT_V4 = 20;
+
+    
+    public static boolean isCustom(int vanillaCount, int instrumentId) {
+        int id = instrumentId & 0xFF;
+        if (id >= 16 && id <= 19) return false;
+        int vc = (vanillaCount > 0) ? (vanillaCount & 0xFF) : 10;
+        return id >= vc;
+    }
+
+    
+    public static int customIndex(int vanillaCount, int instrumentId) {
+        if (!isCustom(vanillaCount, instrumentId)) return -1;
+        int vc = (vanillaCount > 0) ? (vanillaCount & 0xFF) : 10;
+        return (instrumentId & 0xFF) - vc;
+    }
 
     public static NoteBlockInstrument[] instrumentsForVersion(int version) {
         if (version >= 0 && version <= 3) return NBS_V0;
@@ -65,6 +88,7 @@ public record Note(NoteBlockInstrument instrument, byte note) {
     }
 
     public static NoteBlockInstrument fromNbs(int version, int instrumentId) {
+        if (instrumentId >= 16 && instrumentId <= 19) return NBS_V4[instrumentId];
         NoteBlockInstrument[] table = instrumentsForVersion(version);
         if (instrumentId < 0 || instrumentId >= table.length) {
             return NoteBlockInstrument.HARP;
@@ -72,7 +96,7 @@ public record Note(NoteBlockInstrument instrument, byte note) {
         return table[instrumentId];
     }
 
-    // 原版 INSTRUMENTS 数组保留，向后兼容
+    
     public static final NoteBlockInstrument[] INSTRUMENTS = new NoteBlockInstrument[]{
             NoteBlockInstrument.HARP,
             NoteBlockInstrument.BASS,

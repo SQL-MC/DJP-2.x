@@ -1,4 +1,5 @@
 package semmiedev.disc_jockey;
+
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -72,6 +73,21 @@ public class SongPlayer implements Main.TickListener {
     }
 
     public synchronized void start(Song song) {
+        semmiedev.disc_jockey.gui.screen.DiscJockeyScreen.djYieldGlobal(); // DJ_YIELD_LOCAL
+
+        // DJ_MODE_GUARD: 按钮/双击列表/命令/续播 统一模式检查
+        try {
+            net.minecraft.client.Minecraft djMc = net.minecraft.client.Minecraft.getInstance();
+            if (djMc != null && djMc.gameMode != null && djMc.gameMode.getPlayerMode() != null
+                    && djMc.gameMode.getPlayerMode() != net.minecraft.world.level.GameType.SURVIVAL) {
+                djMc.gui.chatListener().handleSystemMessage(
+                        net.minecraft.network.chat.Component.translatable(Main.MOD_ID + ".player.invalid_game_mode",
+                                djMc.gameMode.getPlayerMode().getLongDisplayName())
+                                .withStyle(net.minecraft.ChatFormatting.RED), false);
+                return;
+            }
+        } catch (Throwable ignored) {}
+
         if (!Main.config.hideWarning && !warned) {
             Minecraft.getInstance().gui.chatListener().handleSystemMessage(
                     Component.translatable("disc_jockey.warning").withStyle(ChatFormatting.BOLD, ChatFormatting.RED), false);
@@ -137,7 +153,7 @@ public class SongPlayer implements Main.TickListener {
             Main.LOGGER.info("Sleep timer triggered — stopping");
             stop();
             Minecraft.getInstance().gui.chatListener().handleSystemMessage(
-                    Component.literal("⏰ 定时停止：已到时间，播放已停止"), false);
+                    Component.translatable("disc_jockey.lit.2567cc7e8e"), false);
             sleepEndTimeMs = -1;
         }
     }
@@ -151,7 +167,66 @@ public class SongPlayer implements Main.TickListener {
         return song.notes[idx];
     }
 
-    // ★ 唯一改动：用 fromNbs 替代 Note.INSTRUMENTS[instrumentId]
+
+    
+    private void playCustomInstrument(int instrumentId, int noteId) {
+        if (song == null) return;
+        Song.CustomInstrument ci = song.customInstrumentOf(instrumentId);
+        if (ci == null || ci.file == null || ci.file.isEmpty()) return;
+
+        Object ev = resolveSoundEvent(ci.file);
+        if (!(ev instanceof net.minecraft.sounds.SoundEvent)) return;
+
+        float pitch = (ci.press == 1)
+                ? 1.0f
+                : (float) Math.pow(2.0D, (noteId - 45) / 12.0D);
+
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            mc.getSoundManager().play(
+                    semmiedev.disc_jockey.DjSoundCompat.forUI(
+                            (net.minecraft.sounds.SoundEvent) ev, pitch));
+        } catch (Throwable ignored) { }
+    }
+
+    
+    private static Object resolveSoundEvent(String soundId) {
+        try {
+            net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.parse(soundId);
+            Class<?> regCls = Class.forName("net.minecraft.core.registries.BuiltInRegistries");
+            Object reg = regCls.getField("SOUND_EVENT").get(null);
+            for (java.lang.reflect.Method m : reg.getClass().getMethods()) {
+                if (m.getName() == null || !m.getName().equals("get")) continue;
+                if (m.getParameterCount() != 1) continue;
+                if (!m.getParameterTypes()[0].isAssignableFrom(id.getClass())) continue;
+                Object r = m.invoke(reg, id);
+                for (int d = 0; d < 4 && r != null; d++) {
+                    if (r instanceof java.util.Optional) {
+                        r = ((java.util.Optional<?>) r).orElse(null);
+                        continue;
+                    }
+                    Object v = tryUnwrap(r);
+                    if (v == r) break;
+                    r = v;
+                }
+                if (r instanceof net.minecraft.sounds.SoundEvent) return r;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static Object tryUnwrap(Object o) {
+        for (String mn : new String[]{"value", "get", "valueOrThrow"}) {
+            try {
+                java.lang.reflect.Method m = o.getClass().getMethod(mn);
+                Object v = m.invoke(o);
+                if (v != null) return v;
+            } catch (Throwable ignored) { }
+        }
+        return o;
+    }
+
+    
     private @Nullable BlockPos findNoteBlock(byte instrumentId, int noteId) {
         int version = (song != null) ? (song.formatVersion & 0xFF) : 4;
         NoteBlockInstrument resolvedInstrument = Note.fromNbs(version, instrumentId & 0xFF);
@@ -182,7 +257,7 @@ public class SongPlayer implements Main.TickListener {
         while (running && !paused) {
             Minecraft client = Minecraft.getInstance();
             GameType gameMode = client.gameMode == null ? null : client.gameMode.getPlayerMode();
-            if (gameMode == null || !gameMode.isSurvival()) {
+            if (gameMode == null || gameMode != GameType.SURVIVAL) {
                 client.gui.chatListener().handleSystemMessage(
                         Component.translatable(Main.MOD_ID + ".player.invalid_game_mode",
                                         gameMode == null ? "unknown" : gameMode.getLongDisplayName())
@@ -198,6 +273,17 @@ public class SongPlayer implements Main.TickListener {
             
             byte instrumentId = (byte) (note >> Note.INSTRUMENT_SHIFT);
             int transposedNoteId = (int) (note >> Note.NOTE_SHIFT) & 0xFF;
+
+            
+            
+            byte vcSp = (song != null && song.vanillaInstrumentCount > 0)
+                    ? song.vanillaInstrumentCount : (byte) 20;
+            if (Note.isCustom(vcSp & 0xFF, instrumentId & 0xFF)) {
+                playCustomInstrument(instrumentId & 0xFF, transposedNoteId);
+                index++;
+                continue;
+            }
+
 
             
             BlockPos blockPos = findNoteBlock(instrumentId, transposedNoteId);
@@ -322,6 +408,17 @@ public class SongPlayer implements Main.TickListener {
         if (world == null || client.level == null || client.player == null) return;
         if (song == null || !running) return;
 
+        // DJ_MODE_BLOCK: 非生存模式绝不调音/敲击音符盒 (ADVENTURE 也算非生存)
+        try {
+            net.minecraft.world.level.GameType djGm = client.gameMode == null ? null : client.gameMode.getPlayerMode();
+            if (djGm != null && djGm != net.minecraft.world.level.GameType.SURVIVAL) {
+                client.gui.chatListener().handleSystemMessage(
+                        Component.translatable(Main.MOD_ID + ".player.invalid_game_mode", djGm.getLongDisplayName())
+                                .withStyle(ChatFormatting.RED), false);
+                stop();
+                return;
+            }
+        } catch (Throwable ignored) {}
         tuner.cleanup();
 
         if (!tuner.isSongSelected()) {

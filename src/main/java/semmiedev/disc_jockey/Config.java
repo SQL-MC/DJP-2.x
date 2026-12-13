@@ -7,19 +7,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * NeoForge 26.3 配置：AutoConfig(8 个 @Config 注解) -> ModConfigSpec。
- *
- * 关键约束：其他 41 个文件通过 Main.config.xxx 直接读取字段，
- * 因此字段名、类型、默认值必须原样保留，不得改为 ModConfigSpec.BooleanValue 之类。
- * 做法：SPEC 负责持久化；加载 / 重载时 syncFromSpec() 把值写回 INSTANCE 的 public 字段。
- */
+
 public class Config {
 
     public static final ModConfigSpec SPEC;
     public static final Config INSTANCE = new Config();
+    public boolean enableJukeboxProjectorItem = true;
 
-    // ===== SPEC 值对象 =====
+    
     private static final ModConfigSpec.IntValue    SPEC_configVersion;
     private static final ModConfigSpec.BooleanValue SPEC_disableAsyncPlayback;
     private static final ModConfigSpec.BooleanValue SPEC_omnidirectionalNoteBlockSounds;
@@ -40,9 +35,13 @@ public class Config {
     private static final ModConfigSpec.BooleanValue SPEC_lyricsUseSelector;
     private static final ModConfigSpec.EnumValue<RepeatMode> SPEC_repeatMode;
     private static final ModConfigSpec.ConfigValue<String> SPEC_modrinthProjectId;
+    private static final ModConfigSpec.BooleanValue SPEC_enableJukeboxProjectorItem;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
+        SPEC_enableJukeboxProjectorItem = b
+                .comment("Enable the Jukebox Projector Item.")
+                .define("enableJukeboxProjectorItem", true);
 
         SPEC_configVersion = b
                 .comment("Config file version. Do not edit manually.")
@@ -116,7 +115,7 @@ public class Config {
         SPEC = b.build();
     }
 
-    // ==================== 以下字段全部保持原样（其他文件直接访问） ====================
+    
 
     public int configVersion = 1;
 
@@ -159,10 +158,11 @@ public class Config {
 
     public String modrinthProjectId = "disc-jockey-plus";
 
-    // ==================== SPEC <-> 实例同步 ====================
+    
 
-    /** 从 SPEC 读回实例字段。配置加载与重载时调用。 */
+    
     public static void syncFromSpec() {
+        INSTANCE.enableJukeboxProjectorItem = SPEC_enableJukeboxProjectorItem.get();
         Config c = INSTANCE;
         c.configVersion                    = SPEC_configVersion.get();
         c.disableAsyncPlayback             = SPEC_disableAsyncPlayback.get();
@@ -188,8 +188,9 @@ public class Config {
         c.validatePostLoad();
     }
 
-    /** 把实例字段写回 SPEC，随后落盘。 */
+    
     public static void save() {
+        SPEC_enableJukeboxProjectorItem.set(INSTANCE.enableJukeboxProjectorItem);
         Config c = INSTANCE;
         try { SPEC_configVersion.set(c.configVersion); } catch (Throwable ignored) {}
         try { SPEC_disableAsyncPlayback.set(c.disableAsyncPlayback); } catch (Throwable ignored) {}
@@ -222,7 +223,7 @@ public class Config {
         if (favorites == null) favorites = new ArrayList<>();
     }
 
-    // ==================== 枚举（原样保留） ====================
+    
 
     public enum ExpectedServerVersion {
         All,

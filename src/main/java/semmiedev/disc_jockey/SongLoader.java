@@ -33,6 +33,12 @@ public class SongLoader {
                 File[] files = Main.songsFolder.listFiles();
                 if (files != null) {
                     for (File file : files) {
+                        
+                        
+                        if (!file.isFile()) continue;
+                        String lowerName = file.getName().toLowerCase();
+                        if (!lowerName.endsWith(".nbs")) continue;
+                        if (file.length() == 0) continue;
                         Song song = null;
                         try {
                             song = loadSong(file);
@@ -145,7 +151,7 @@ public class SongLoader {
                 int instrumentId = reader.readByte() & 0xFF;
                 int noteIdRaw = reader.readByte() & 0xFF;
 
-                // NBS 规范：33 = Minecraft F#0
+                
                 int noteId = noteIdRaw - 33;
 
                 if (newFormat) {
@@ -154,12 +160,16 @@ public class SongLoader {
                     reader.readShort();
                 }
 
-                Note note = new Note(
-                        Note.fromNbs(song.formatVersion & 0xFF, instrumentId),
-                        (byte) noteId
-                );
-
-                seenNotes.add(note);
+                
+                
+                int vc = (song.vanillaInstrumentCount > 0) ? (song.vanillaInstrumentCount & 0xFF) : 10;
+                if ((instrumentId & 0xFF) < vc || ((instrumentId & 0xFF) >= 16 && (instrumentId & 0xFF) <= 19)) {
+                    Note note = new Note(
+                            Note.fromNbs(song.formatVersion & 0xFF, instrumentId),
+                            (byte) noteId
+                    );
+                    seenNotes.add(note);
+                }
 
                 long packed = ((long) tick)
                                 | ((long) layer << 16)
@@ -173,6 +183,33 @@ public class SongLoader {
 
         song.uniqueNotes.clear();
         song.uniqueNotes.addAll(seenNotes);
+        
+        try {
+            int layerCount = song.height & 0xFFFF;
+            boolean v4Layer = (song.formatVersion & 0xFF) >= 4;
+            for (int i = 0; i < layerCount; i++) {
+                reader.readString();
+                if (v4Layer) { reader.readByte(); reader.readByte(); reader.readByte(); }
+                else { reader.readByte(); }
+            }
+        } catch (Throwable ignored) { }
+        song.customInstruments.clear();
+        try {
+            int ciCount = reader.readByte() & 0xFF;
+            for (int i = 0; i < ciCount; i++) {
+                String ciName = reader.readString();
+                String ciFile = reader.readString();
+                byte ciPitch = reader.readByte();
+                byte ciPress = reader.readByte();
+                song.customInstruments.add(new Song.CustomInstrument(ciName, ciFile, ciPitch, ciPress));
+            System.out.println("[DJ] CI[" + i + "] name=" + ciName + " file=" + ciFile + " pitch=" + ciPitch + " press=" + ciPress);
+            System.out.println("[DJ] CI[" + i + "] name=" + ciName + " file=" + ciFile + " pitch=" + ciPitch + " press=" + ciPress);
+            }
+            if (ciCount > 0)
+                Main.LOGGER.info("[DJ] {} 载入 {} 个自定义乐器", song.fileName, ciCount);
+        } catch (Throwable ignored) {
+            
+        }
 
         song.detectKeySignature();
 

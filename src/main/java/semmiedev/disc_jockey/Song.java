@@ -16,6 +16,69 @@ import semmiedev.disc_jockey.gui.SongListWidget;
 
 public class Song {
 
+    
+    public static final int VANILLA_INST_COUNT = 20;
+
+
+    
+    public static final class CustomInstrument {
+        public String name;
+        public String file;
+        public byte pitch;
+        public byte press;
+
+        public CustomInstrument() { this("", "", (byte) 45, (byte) 0); }
+
+        public CustomInstrument(String name, String file, byte pitch, byte press) {
+            this.name = name == null ? "" : name;
+            this.file = file == null ? "" : file;
+            this.pitch = pitch;
+            this.press = press;
+        }
+
+        @Override
+        public String toString() { return name + " -> " + file; }
+    }
+
+    
+    public final ArrayList<CustomInstrument> customInstruments = new ArrayList<>();
+
+    
+    public boolean isCustomInstrument(int instrumentId) {
+        int id = instrumentId & 0xFF;
+        if (id >= 16 && id <= 19) return false;
+        int vc = (vanillaInstrumentCount > 0) ? (vanillaInstrumentCount & 0xFF) : 10;
+        return id >= vc;
+    }
+
+    
+    public CustomInstrument customInstrumentOf(int instrumentId) {
+        if (!isCustomInstrument(instrumentId)) return null;
+        int vc = (vanillaInstrumentCount > 0) ? (vanillaInstrumentCount & 0xFF) : 10;
+        int idx = (instrumentId & 0xFF) - vc;
+        if (idx < 0 || idx >= customInstruments.size()) return null;
+        return customInstruments.get(idx);
+    }
+
+    
+    public int addOrGetCustomInstrument(String soundId, int press) {
+        
+        this.vanillaInstrumentCount = (byte) VANILLA_INST_COUNT;
+        int vc = VANILLA_INST_COUNT;
+        byte p = (byte) press;
+        String sid = (soundId == null) ? "" : soundId;
+        for (int i = 0; i < customInstruments.size(); i++) {
+            CustomInstrument c = customInstruments.get(i);
+            if (c != null && sid.equals(c.file) && c.press == p) return vc + i;
+        }
+        if (customInstruments.size() >= (255 - vc)) return -1;
+        String nm = sid;
+        int slash = nm.indexOf(':');
+        if (slash >= 0 && slash + 1 < nm.length()) nm = nm.substring(slash + 1);
+        customInstruments.add(new CustomInstrument(nm, sid, (byte) 45, p));
+        return vc + customInstruments.size() - 1;
+    }
+
     public String relativePath = "";
 
     public Lyrics lyrics = null;
@@ -36,7 +99,7 @@ public class Song {
     public String description;
     public String displayName;
 
-    /** 调号，从音符音高推算。例如 "C", "Am", "F#m"。无法判断时为 null。 */
+    
     public String keySignature = null;
 
     public byte autoSaving;
@@ -78,7 +141,7 @@ public class Song {
         if (searchableFileName == null) searchableFileName = "";
         if (searchableName == null) searchableName = "";
 
-        if (vanillaInstrumentCount == 0) vanillaInstrumentCount = 10;
+        if (vanillaInstrumentCount == 0) vanillaInstrumentCount = 20;
         if (formatVersion == 0) formatVersion = 0;
         if (height <= 0) height = 1;
         if (tempo <= 0) tempo = 1000;
@@ -129,14 +192,7 @@ public class Song {
         return ticksToMilliseconds(this.length) / 1000.0D;
     }
 
-    /**
-     * 根据已加载的音符推算调号（Krumhansl-Schmuckler 简化版）。
-     * 应在 {@link #notes} 填充完毕后调用一次。结果写入 {@link #keySignature}。
-     * <p>
-     * NBS 里 noteId 的范围是 -33..54，MIDI 音高 = noteId + 33，故有效 MIDI 为 0..87。
-     * 统计 12 个音级的加权出现次数（高八度轻微衰减），再与大小调剖面做循环相关，
-     * 取相关性最高的 tonic+mode 作为调号。相关性低于阈值则判为无法确定。
-     */
+    
     public void detectKeySignature() {
         this.keySignature = null;
         if (this.notes == null || this.notes.length == 0) return;
@@ -168,7 +224,7 @@ public class Song {
     private static final double[] MAJOR_PROFILE = {6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88};
     private static final double[] MINOR_PROFILE = {6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17};
 
-    /** 把音级分布按 tonic 平移后与参考剖面做余弦相似度。 */
+    
     private static double correlation(double[] profile, double[] ref, int shift) {
         double dot = 0, magP = 0, magR = 0;
         for (int i = 0; i < 12; i++) {
@@ -215,8 +271,6 @@ public class Song {
             all.sort(Comparator.comparingInt((NoteData n) -> n.tick)
                     .thenComparingInt(n -> n.layer));
 
-            // 若 height < maxLayer+1，DJ/GML 按 height 建的乐器表对高 layer 音符越界
-            // → blocks_set_instruments 收到 undefined → 崩溃 "REAL argument incorrect type undefined"。
             int maxLayer = computeMaxLayer(all);
             int neededHeight = maxLayer + 1;
             if ((this.height & 0xFFFF) < neededHeight) {
@@ -225,6 +279,14 @@ public class Song {
 
             int headerLength = Math.max(1, computeMaxTick(all));
 
+            byte version = 4;
+            byte vanillaCount = (byte) VANILLA_INST_COUNT;
+            this.formatVersion = version;
+            this.vanillaInstrumentCount = vanillaCount;
+
+            writeShortLE(raf, 0);
+            writeByte(raf, version & 0xFF);
+            writeByte(raf, vanillaCount & 0xFF);
             writeShortLE(raf, headerLength);
             writeShortLE(raf, this.height & 0xFFFF);
             writeNbsStringLE(raf, this.name);
@@ -241,16 +303,13 @@ public class Song {
             writeIntLE(raf, this.blocksAdded);
             writeIntLE(raf, this.blocksRemoved);
             writeNbsStringLE(raf, this.importFileName);
-            // ★ 旧格式：此处不含 formatVersion / vanillaInstrumentCount / loop / maxLoopCount / loopStartTick
+            writeByte(raf, this.loop);
+            writeByte(raf, this.maxLoopCount);
+            writeShortLE(raf, this.loopStartTick & 0xFFFF);
 
-            writeNotesLE(raf, all, headerLength);
-
-            // 每条 = int长度(4) + "Grand Piano"(11字节) + volume(1字节) = 16 字节定长
-            // 与实测正常文件尾部结构完全一致（逐条 "0B 00 00 00 Grand Pianod"）
-            writeLayersLE(raf, this.height & 0xFFFF);
-
-            // 与实测正常文件末尾 "00 00 00 00" 一致（防加载器读到垃圾值）
-            writeIntLE(raf, 0);
+            writeNotesV4(raf, all, headerLength);
+            writeLayersV4(raf, this.height & 0xFFFF);
+            writeCustomInstruments(raf);
         }
     }
 
@@ -277,9 +336,72 @@ public class Song {
                 writeByte(raf, n.instrument & 0xFF);
                 writeByte(raf, noteIdToRaw(n.noteId));
             }
+        }
+    }
+
+    
+    
+    private static void writeNotesV4(RandomAccessFile raf, List<NoteData> all, int headerLength) throws IOException {
+        if (all.isEmpty()) { writeShortLE(raf, 0); return; }
+
+        Map<Integer, List<NoteData>> byTick = new HashMap<>();
+        for (NoteData n : all) byTick.computeIfAbsent(n.tick, k -> new ArrayList<>()).add(n);
+
+        List<Integer> tickKeys = new ArrayList<>(byTick.keySet());
+        tickKeys.sort(Comparator.naturalOrder());
+
+        int lastTick = -1;
+        for (int t : tickKeys) {
+            List<NoteData> layerList = byTick.get(t);
+            writeShortLE(raf, (t - lastTick) & 0xFFFF);
+            lastTick = t;
+
+            layerList.sort(Comparator.comparingInt((NoteData n) -> n.layer)
+                    .thenComparingInt(n -> n.noteId));
+            int lastLayer = -1;
+            for (NoteData n : layerList) {
+                int layerJump = (n.layer - lastLayer) & 0xFFFF;
+                
+                if (layerJump == 0) layerJump = 1;
+                writeShortLE(raf, layerJump);
+                lastLayer = n.layer;
+                writeByte(raf, n.instrument & 0xFF);
+                writeByte(raf, noteIdToRaw(n.noteId));
+                writeByte(raf, 100);
+                writeByte(raf, 100);
+                writeShortLE(raf, 0);
+            }
             writeShortLE(raf, 0);
         }
         writeShortLE(raf, 0);
+    }
+
+    
+    private static void writeLayersV4(RandomAccessFile raf, int layerCount) throws IOException {
+        if (layerCount < 1) layerCount = 1;
+        if (layerCount > 512) layerCount = 512;   
+        if (layerCount > 512) layerCount = 512;   
+        for (int i = 0; i < layerCount; i++) {
+            writeNbsStringLE(raf, "Grand Piano");
+            writeByte(raf, 0);      
+            writeByte(raf, 100);    
+            writeByte(raf, 100);    
+        }
+    }
+
+    
+    private void writeCustomInstruments(RandomAccessFile raf) throws IOException {
+        List<CustomInstrument> list = (customInstruments == null) ? new ArrayList<CustomInstrument>() : customInstruments;
+        int n = Math.min(255, list.size());
+        writeByte(raf, n & 0xFF);
+        for (int i = 0; i < n; i++) {
+            CustomInstrument ci = list.get(i);
+            if (ci == null) ci = new CustomInstrument();
+            writeNbsStringLE(raf, ci.name);
+            writeNbsStringLE(raf, ci.file);
+            writeByte(raf, ci.pitch & 0xFF);
+            writeByte(raf, ci.press & 0xFF);
+        }
     }
 
     private static void writeLayersLE(RandomAccessFile raf, int layerCount) throws IOException {
@@ -333,6 +455,11 @@ public class Song {
             int instrument = (int) ((packed >>> 32) & 0xFFL);
 
             int noteId     = Note.extractNoteId(packed);
+            
+            tick       = (int) (packed & 0xFFFFL);
+            layer      = (int) ((packed >>> 16) & 0xFFFFL);
+            instrument = (int) ((packed >>> 32) & 0xFFL);
+            noteId     = Note.extractNoteId(packed);
             return new NoteData(tick, layer, instrument, noteId);
         }
     }

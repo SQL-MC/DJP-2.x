@@ -1,5 +1,5 @@
 package semmiedev.disc_jockey;
-/*NeoForge 26.3 */
+
 import semmiedev.disc_jockey.LyricsPlayer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -23,7 +23,7 @@ public class Previewer implements Main.TickListener {
     public static boolean loopPreview = false;
     public static boolean running = false;
     public static boolean continuousPreview = true;
-    /** autoplay 总开关（/discjockey autoplay 写入）。false = 播完当前这首就停，不切下一首 */
+    
         public static boolean autoPlay = true; 
 
     private int i;
@@ -35,7 +35,7 @@ public class Previewer implements Main.TickListener {
     private int lyricsNextIndex = 0;
 
     
-    // NeoForge 26.3：tick 由 Main.onClientTick -> Previewer.getInstance().onStartTick(level) 驱动
+    
 
     public Previewer() {}
 
@@ -108,6 +108,40 @@ public class Previewer implements Main.TickListener {
     }
 
     
+    
+    public static boolean paused = false;
+
+    public static void pause() {
+        if (INSTANCE.song == null) return;
+        paused = true;
+    }
+
+    public static void resume() {
+        if (INSTANCE.song == null) return;
+        paused = false;
+    }
+
+    
+    
+    public static void seekToSeconds(double seconds) {
+        Song s = INSTANCE.song;
+        if (s == null || s.notes == null || s.notes.length == 0) return;
+        double ms = seconds * 1000.0D;
+        if (ms < 0) ms = 0;
+        float t = (float) s.millisecondsToTicks((long) ms);
+        float old = INSTANCE.tick;
+        INSTANCE.tick = t;
+        if (t < old) INSTANCE.i = 0;
+        INSTANCE.lyricsNextIndex = 0;
+        if (s.lyrics != null) {
+            long songMillis = (long) (t / 20.0F * 1000);
+            while (INSTANCE.lyricsNextIndex < s.lyrics.size()
+                    && s.lyrics.line(INSTANCE.lyricsNextIndex).timeMs() <= songMillis) {
+                INSTANCE.lyricsNextIndex++;
+            }
+        }
+    }
+
     public static void start(Song song) {
         if (song == null || song.notes == null || song.notes.length == 0) {
             LOGGER.warn("[DJ] Preview start rejected: song null or empty");
@@ -134,6 +168,7 @@ public class Previewer implements Main.TickListener {
             INSTANCE.prevWorld = null; 
         }
 
+        paused = false;
         running = true;
     }
 
@@ -143,6 +178,7 @@ public class Previewer implements Main.TickListener {
 
         LOGGER.info("[DJ] Preview stop");
         running = false;
+        paused = false;
         INSTANCE.i = 0;
         INSTANCE.tick = 0.0F;
         INSTANCE.song = null;
@@ -188,12 +224,17 @@ public class Previewer implements Main.TickListener {
 
     
     private void tickAndPlay(ClientLevel world) {
-        if (!running) return;
+        if (!running || paused) return;
         if (song == null || getNoteCount() == 0) return;
 
         
         advanceLyrics();
 
+        if (i >= getNoteCount()) {
+            if (!loopPreview) { stop(); }
+            else { this.i = 0; this.tick = 0.0F; this.lyricsNextIndex = 0; }
+            return;
+        }
         while (i < getNoteCount()) {
             long note = getNote(i);
 
@@ -205,7 +246,19 @@ public class Previewer implements Main.TickListener {
             int transposedNoteId = rawNoteId + Main.SONG_PLAYER.transpose;
             int noteId = foldToRange(transposedNoteId);
 
-            // ★ 唯一改动：用 fromNbs 替代 NoteBlockInstrument.values()[instrumentId]
+            
+            
+            byte vcPv = (song != null && song.vanillaInstrumentCount > 0)
+                    ? song.vanillaInstrumentCount : (byte) 20;
+            if (Note.isCustom(vcPv & 0xFF, instrumentId & 0xFF)) {
+                playCustomInstrument(instrumentId & 0xFF, noteId);
+                Main.SPECTRUM.onNotePlayed(instrumentId & 0xFF, noteId);
+                i++;
+                if (i >= getNoteCount()) { if (!loopPreview) { stop(); } else { this.i = 0; this.tick = 0.0F; this.lyricsNextIndex = 0; } return; }
+                continue;
+            }
+
+            
             int version = (song != null) ? (song.formatVersion & 0xFF) : 4;
             NoteBlockInstrument instrument = Note.fromNbs(version, instrumentId);
             if (instrument == null) {
@@ -261,6 +314,60 @@ public class Previewer implements Main.TickListener {
     }
 
     
+
+    
+    private void playCustomInstrument(int instrumentId, int noteId) {
+        if (song == null) return;
+        Song.CustomInstrument ci = song.customInstrumentOf(instrumentId);
+        if (ci == null || ci.file == null || ci.file.isEmpty()) return;
+
+        Object ev = resolveSoundEvent(ci.file);
+        if (!(ev instanceof SoundEvent)) return;
+
+        float pitch = (ci.press == 1) ? 1.0f : (float) Math.pow(2.0D, (noteId - 12) / 12.0D);
+        Vec3 pos = Minecraft.getInstance().player != null
+                ? Minecraft.getInstance().player.position() : Vec3.ZERO;
+        playSoundSafe(null, pos, (SoundEvent) ev, SoundSource.RECORDS,
+                previewMute ? 0.0F : Math.min(previewVolume, 1.0f), pitch);
+    }
+
+    
+    private static Object resolveSoundEvent(String soundId) {
+        try {
+            net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.parse(soundId);
+            Class<?> regCls = Class.forName("net.minecraft.core.registries.BuiltInRegistries");
+            Object reg = regCls.getField("SOUND_EVENT").get(null);
+            for (java.lang.reflect.Method m : reg.getClass().getMethods()) {
+                if (m.getParameterCount() != 1) continue;
+                if (!m.getName().equals("get")) continue;
+                if (!m.getParameterTypes()[0].isAssignableFrom(id.getClass())) continue;
+                Object r = m.invoke(reg, id);
+                for (int d = 0; d < 4 && r != null; d++) {
+                    if (r instanceof java.util.Optional) {
+                        r = ((java.util.Optional<?>) r).orElse(null);
+                        continue;
+                    }
+                    Object v = tryUnwrap(r);
+                    if (v == r) break;
+                    r = v;
+                }
+                if (r instanceof SoundEvent) return r;
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static Object tryUnwrap(Object o) {
+        for (String mn : new String[]{"value", "get", "valueOrThrow"}) {
+            try {
+                java.lang.reflect.Method m = o.getClass().getMethod(mn);
+                Object v = m.invoke(o);
+                if (v != null) return v;
+            } catch (Throwable ignored) { }
+        }
+        return o;
+    }
+
     private void playSoundSafe(ClientLevel world, Vec3 pos, SoundEvent sound,
                                SoundSource source, float volume, float pitch) {
         if (sound == null) return;
@@ -271,7 +378,7 @@ public class Previewer implements Main.TickListener {
         } else {
             try {
                 Minecraft mc = Minecraft.getInstance();
-                SimpleSoundInstance instance = SimpleSoundInstance.forUI(sound, pitch);
+                SimpleSoundInstance instance = semmiedev.disc_jockey.DjSoundCompat.forUI(sound, pitch);
                 mc.getSoundManager().play(instance);
             } catch (Throwable t) {
                 LOGGER.warn("[DJ] Main menu preview play failed: {}", t.getMessage(), t);
@@ -303,7 +410,7 @@ public class Previewer implements Main.TickListener {
     }
 
     public static void tickClient() {
-        if (!running) return;
+        if (!running || paused) return;
         INSTANCE.tickAndPlay(Minecraft.getInstance().level);
     }
 }
