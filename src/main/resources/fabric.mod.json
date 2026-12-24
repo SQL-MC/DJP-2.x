@@ -1,39 +1,53 @@
 {
-  "schemaVersion": 1,
-  "id": "disc_jockey_plus",
-  "version": "${version}",
-  "name": "Disc Jockey Plus",
-  "description": "Play note block songs in Minecraft 26.2+",
-  "authors": ["SQL_MC",
-    "SemmieDev",
-    "SRomanceS",
-    "EnderKill98"
-  ],
-  "contributors": [
-  ],
-  "contact": {
-		"homepage": "https://modrinth.com/mod/disc-jockey-plus",
-    "repo": "https://github.com/SQL-MC/DJP-2.x"
-  },
-  "license": "MIT",
-  "icon": "assets/disc_jockey/icon.png",
-  "environment": "client",
-  "entrypoints": {
-  "main": [],
-  "client": [
-    "semmiedev.disc_jockey.Main"
-  ],
-  "modmenu": [
-    "semmiedev.disc_jockey.ModMenuIntegration"
-  ]
- },
-  "accessWidener": "disc_jockey.accesswidener",
-  "mixins": [
-    "disc_jockey.mixins.json"
-  ],
-  "depends": {
-    "fabric-api": "*",
-    "minecraft": ">=26.3",
-    "cloth-config": "*"
-  }
+    "schemaVersion":  1,
+    "id":  "disc_jockey_plus",
+    "version":  "${version}",
+    "name":  "Disc Jockey Plus",
+    "description":  "Play note block songs in Minecraft 26.2 +",
+    "authors":  [
+                    "SQL_MC",
+                    "SemmieDev",
+                    "SRomanceS",
+                    "EnderKill98"
+                ],
+    "contributors":  [
+
+                     ],
+    "contact":  {
+                    "homepage":  "https://modrinth.com/mod/disc-jockey-plus",
+                    "repo":  "https://github.com/SQL-MC/DJP-2.x"
+                },
+    "license":  "MIT",
+    "icon":  "assets/disc_jockey/icon.png",
+    "environment":  "client",
+    "entrypoints":  {
+                        "main":  [
+                                     "semmiedev.disc_jockey.wax.core.WaxMod"
+                                 ],
+                        "client":  [
+                                       "semmiedev.disc_jockey.Main",
+                                       "semmiedev.disc_jockey.wax.core.WaxClient"
+                                   ],
+                        "modmenu":  [
+                                        "semmiedev.disc_jockey.ModMenuIntegration"
+                                    ]
+                    },
+    "accessWidener":  "disc_jockey.accesswidener",
+    "mixins":  [
+                   "disc_jockey.mixins.json",
+                   "wax.mixins.json"
+               ],
+    "depends":  {
+                    "fabric-api":  "*",
+                    "minecraft":  "\u003e=26.3",
+                    "cloth-config":  "*"
+                },
+    "jars":  [
+                 {
+                     "file":  "META-INF/jars/lwjgl-tinyfd-3.4.3-natives-windows.jar"
+                 },
+                 {
+                     "file":  "META-INF/jars/lwjgl-tinyfd-3.4.3.jar"
+                 }
+             ]
 }

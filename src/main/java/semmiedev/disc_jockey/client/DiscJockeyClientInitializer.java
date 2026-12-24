@@ -86,5 +86,6 @@ public class DiscJockeyClientInitializer {
             });
 
         } catch (Exception ignored) {}
+        try { semmiedev.disc_jockey.gui.screen.WaxFollowSound.prewarm(); } catch (Throwable ignored) {} // DJ_263_FASTAVAIL
     }
 }

@@ -1,5 +1,5 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.19.6'
+    id 'net.fabricmc.fabric-loom' version '1.20.2'
     id 'maven-publish'
 }
 
@@ -42,6 +42,10 @@ loom {
 }
 
 dependencies {
+    // DJ_WAX_DEPS begin (compile-time only; nested jars via META-INF/jars + fabric.mod.json)
+    implementation files('libs/wax/jlayer-1.0.1.jar')
+    implementation files('libs/wax/lwjgl-tinyfd-3.4.3.jar')
+    // DJ_WAX_DEPS end
     implementation files('D:/pianolib-1.0.3+DJP2.7.3.jar')
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
 //    mappings loom.officialMojangMappings()

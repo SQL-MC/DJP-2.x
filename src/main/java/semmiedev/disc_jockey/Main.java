@@ -125,11 +125,42 @@ public class Main implements ClientModInitializer {
     private static final ConcurrentLinkedQueue<Screen> pendingScreens = new ConcurrentLinkedQueue<>();
 
     
+    /** DJ_REG_MERGE: Custom Disc 物品以反射取出, 不引入编译期依赖(4 工程源码均无 custom_disc.*). */
+    public static java.util.List<Object> djCustomDiscItems() {
+        java.util.List<Object> out = new java.util.ArrayList<>();
+        try {
+            Class<?> c = Class.forName("custom_disc.items.ModItems");
+            for (String n : new String[]{"BLANK_DISC", "JUKEBOX_MINECART_ITEM"}) {
+                try { Object v = c.getField(n).get(null); if (v != null) out.add(v); }
+                catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    /** DJ_REG_MERGE: 以 Main 为单点触发 Custom Disc 侧注册; 类加载天然幂等, 重复入口不会二次注册. */
+    private static void registerCustomDisc() {
+        for (String cn : new String[]{"custom_disc.items.ModItems", "custom_disc.entity.ModEntities"}) {
+            try { Class.forName(cn); } catch (Throwable ignored) {}
+        }
+        try {
+            Class<?> n = Class.forName("custom_disc.network.ModNetwork");
+            try { n.getMethod("register").invoke(null); } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
+        System.out.println("[Disc Jockey] Custom Disc 注册已并入 Main, 物品数=" + djCustomDiscItems().size());
+    }
     public static void openScreenOnNextTick(Screen screen) {
         if (screen != null) {
             pendingScreens.offer(screen);
         }
     }
+    /** DJ_CD_V2 / DJ_263_IDFIX: 派生自投影仪注册块, Item.Properties 同款 id 机制. */
+    public static final Item POCKET_JUKEBOX = Registry.register(
+        BuiltInRegistries.ITEM,
+        Identifier.fromNamespaceAndPath(MOD_ID, "pocket_jukebox"),
+        new semmiedev.disc_jockey.wax.core.WaxPocketJukeboxItem(new Item.Properties().stacksTo(16).setId(
+                ResourceKey.create(Registries.ITEM,
+                        Identifier.fromNamespaceAndPath(MOD_ID, "pocket_jukebox")))));
     public static final Item JUKEBOX_PROJECTOR = Registry.register(
         BuiltInRegistries.ITEM,
         Identifier.fromNamespaceAndPath(MOD_ID, "jukebox_projector"),
@@ -144,6 +175,7 @@ public class Main implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         DiscJockeyCreativeTab.register();
+        registerCustomDisc();
         configHolder = AutoConfig.register(semmiedev.disc_jockey.Config.class, JanksonConfigSerializer::new);
         config = configHolder.getConfig();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(client -> refundProjectorIfDisabled(client));

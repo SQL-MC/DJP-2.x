@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "disc_jockey:item/disc_overlay",
+    "layer1": "disc_jockey:item/disc_base"
+  }
+}

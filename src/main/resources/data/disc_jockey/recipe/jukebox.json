@@ -1,0 +1,14 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:registry_contains",
+      "values": ["minecraft:jukebox"]
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["   ", " D ", "   "],
+  "key": {
+    "D":"disc_jockey:pocket_jukebox"
+  },
+  "result": { "id": "minecraft:jukebox", "count": 1 }
+}

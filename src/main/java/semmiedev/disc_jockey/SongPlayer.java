@@ -288,6 +288,7 @@ public class SongPlayer implements ClientTickEvents.StartLevelTick {
 
             
             BlockPos blockPos = findNoteBlock(instrumentId, transposedNoteId);
+         semmiedev.disc_jockey.wax.audio.WaxSongPlayerHook.note(instrumentId, transposedNoteId);
 
             
             if (blockPos == null && transposedNoteId >= 12) {

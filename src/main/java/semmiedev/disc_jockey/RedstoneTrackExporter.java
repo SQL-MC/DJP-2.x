@@ -86,13 +86,14 @@ public final class RedstoneTrackExporter {
         Integer tickOverride = Integer.getInteger("dj.tickUnits");
         int units = (tickOverride != null) ? Math.max(1, tickOverride)
                 : Math.max(1, (int) Math.round(msPerTickD / 100.0));   // 仅显示 / 手动覆盖
+        final double rtPerTickGlobal = (tickOverride != null) ? units : msPerTickD / 100.0;   // 每 NBS tick 的红石档数(1 档 = 0.1s)
         
         
         // 0=回到 V3(略顿)  1=默认(比 V3 快 1 档)  2/3=更快  -1/-2=补回更慢。
         
         int bridgeComp = Math.max(-3, Math.min(3, Integer.getInteger("dj.bridgeComp", 0)));
         
-        int centerTp = Math.max(0, Math.min(2, Integer.getInteger("dj.centerTp", 1)));
+        int centerTp = Math.max(0, Math.min(2, Integer.getInteger("dj.centerTp", 2)));
         List<Object> customs = customs(song);
         int vc = vanillaCount(song);
 
@@ -103,9 +104,29 @@ public final class RedstoneTrackExporter {
             laneSet.add(n.layer);
             grid.computeIfAbsent(n.tick, k -> new TreeMap<>()).put(n.layer, n);
         }
-        int F = grid.size();
+        int[] sparse = new int[grid.size()];
+        { int i = 0; for (int k : grid.keySet()) sparse[i++] = k; }
+        // DJ_RTFIX: 大间隔插入空帧, 使每档 repeater 的延迟 <= 4rt 可表达(休止符不再被 clamp 削平).
+        boolean denseFrames = !"false".equalsIgnoreCase(System.getProperty("dj.denseFrames", "true"));
+        int denseAdded = 0;
+        List<Integer> dense = new ArrayList<>();
+        if (denseFrames) {
+            for (int g = 0; g < sparse.length; g++) {
+                dense.add(sparse[g]);
+                if (g + 1 >= sparse.length) continue;
+                int gap = sparse[g + 1] - sparse[g];
+                int need = (int) Math.max(1, Math.ceil(gap * rtPerTickGlobal / 4.0));
+                for (int j = 1; j < need; j++) {
+                    int cand = sparse[g] + (int) Math.round(gap * (double) j / need);
+                    if (!grid.containsKey(cand)) { dense.add(cand); denseAdded++; }
+                }
+            }
+        } else {
+            for (int v : sparse) dense.add(v);
+        }
+        int F = dense.size();
         int[] frames = new int[F];
-        { int i = 0; for (int k : grid.keySet()) frames[i++] = k; }
+        { int i = 0; for (int k : dense) frames[i++] = k; }
         int L = laneSet.size();
         int[] laneIds = new int[L];
         { int i = 0; for (int k : laneSet) laneIds[i++] = k; }
@@ -127,7 +148,7 @@ public final class RedstoneTrackExporter {
         cmds.add("# DJ_V6_PULSE_TP  notes=" + M + "  frames=" + F + "  lanes=" + L
             + "  slice=" + T + "  levels=" + levels
             + "  dX=" + (W + 2) + " dY=" + (4 * levels) + " dZ=" + (ZC + 1)
-            + "  tempo=" + tempo + " units=" + units
+            + "  tempo=" + tempo + " units=" + units + " rtPerTick=" + String.format("%.3f", rtPerTickGlobal) + " denseAdd=" + denseAdded
             + "  pitchBase=12(note24->2.0,noOctaveFold)  bridgeComp=" + bridgeComp
             + " centerTp=" + centerTp + " pulse=button");
 
@@ -204,6 +225,10 @@ public final class RedstoneTrackExporter {
                 int kRep = 0;
                 for (int zz = Math.min(z, zMid) + 1; zz < Math.max(z, zMid); zz++)
                     if (isFeed(zz, zMid, first, span)) kRep++;
+                double phaseOffset = (lv == 0) ? (kMax - kRep) : -(kRep + bridgeComp);
+                double actualRt = 0;
+                int zeroRun = 0;
+                int maxWireRun = Math.max(4, Integer.getInteger("dj.maxWireRun", 12));
                 cmds.add(sb(xFirst, Y + 1, z, WIRE_X));       
                 for (int k = 0; k < T; k++) {
                     int g = from + k;
@@ -217,23 +242,18 @@ public final class RedstoneTrackExporter {
                         cmds.add(sb(nx, Y, z, K));
                         cmds.add(sb(nx, Y + 1, z, K));
                     }
-                    int gap = (g + 1 < F) ? Math.max(1, frames[g + 1] - frames[g]) : 1;
-                    int d = (tickOverride != null)
-                            ? Math.max(1, Math.min(4, gap * units))
-                            : Math.max(1, Math.min(4, (int) Math.round(gap * msPerTickD / 100.0)));
-                    if (k == 0) {
-                        if (lv == 0) {
-                            d = Math.min(4, d + (kMax - kRep));   
-                        } else {
-                            
-                            // 母线从 zMid 往外已过 kRep 档 L/I 中继器(kRep 档 = 2*kRep gt)，
-                            
-                            // V3/V5 叠 (kMax-kRep) 让整层慢 kMax 档 -> 顿；V4 删补偿 -> 抢拍。
-                            d = Math.max(1, Math.min(4, d - kRep - bridgeComp));
-                        }
-                    }
-                    cmds.add(sb(px, Y + 1, z,
-                        "minecraft:repeater[facing=" + face + ",delay=" + d + "]"));
+                    // DJ_RTFIX: 累计误差扩散; d=0 用红石粉直通(无延迟), 快歌不再被 1 档下限拖慢.
+                    double targetNext = (frames[g] - frames[from]) * rtPerTickGlobal + phaseOffset;
+                    if (g + 1 < F) targetNext += (frames[g + 1] - frames[g]) * rtPerTickGlobal;
+                    else targetNext += rtPerTickGlobal;
+                    int d = (int) Math.max(0, Math.min(4, Math.round(targetNext - actualRt)));
+                    if (d == 0) {
+                        zeroRun++;
+                        if (zeroRun >= maxWireRun) { d = 1; zeroRun = 0; }
+                    } else zeroRun = 0;
+                    actualRt += d;
+                    cmds.add(sb(px, Y + 1, z, d == 0 ? WIRE_X
+                        : "minecraft:repeater[facing=" + face + ",delay=" + d + "]"));
                 }
             }
 
@@ -241,11 +261,19 @@ public final class RedstoneTrackExporter {
             
             // 不写任何红石粉，PR/ARU/PR 接口与玻璃阶梯一律不动。
             if (centerTp != 0) {
-                int xC = centerX(W);
-                cmds.add(sb(xC, Y, zMid, K));                 
-                cmds.add(sb(xC, Y + 1, zMid, "minecraft:command_block[facing=up]"));
-                cmds.add("data merge block ~" + xC + " ~" + (Y + 1) + " ~" + zMid
-                    + " {Command:\"tp @a[distance=..100] ~ ~ ~\",auto:0b}");
+                // DJ_RTFIX: 1/4 与 3/4 处各补一个跟随传送符, 中心 1/2 保留, TreeSet 去重.
+                TreeSet<Integer> tpx = new TreeSet<>();
+                tpx.add(centerX(W));
+                if (centerTp >= 2) {
+                    tpx.add(fractionX(W, 1, 4));
+                    tpx.add(fractionX(W, 3, 4));
+                }
+                for (int x : tpx) {
+                    cmds.add(sb(x, Y, zMid, K));
+                    cmds.add(sb(x, Y + 1, zMid, "minecraft:command_block[facing=up]"));
+                    cmds.add("data merge block ~" + x + " ~" + (Y + 1) + " ~" + zMid
+                        + " {Command:\"tp @a[distance=..100] ~ ~ ~\",auto:0b}");
+                }
             }
 
             
@@ -371,6 +399,13 @@ public final class RedstoneTrackExporter {
     }
 
     
+    /** 沿 X 的 num/den 处: 与 centerX 同款对齐偶数列, 夹在 [2, W-2], 避开 xIn/xOut 母线列. */
+    private static int fractionX(int W, int num, int den) {
+        int x = (int) Math.round(W * (double) num / den);
+        x &= ~1;
+        return Math.max(2, Math.min(W - 2, x));
+    }
+
     private static void emitCenterTp(List<String> out, int levels, int W, int zMid, int mode) {
         if (mode == 0) return;
         int xC = centerX(W);
