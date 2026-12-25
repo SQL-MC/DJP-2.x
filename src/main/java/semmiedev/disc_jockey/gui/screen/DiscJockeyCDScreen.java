@@ -28,7 +28,7 @@ public class DiscJockeyCDScreen extends Screen {
     @Override
     protected void init() {
         /** DJ_263_SPLIT: 唱片类与 原版music类 分收再合并, 两类都不会因判据收窄而丢. */
-        if (TRACKS == null) {
+        if (TRACKS == null || TRACKS.isEmpty()) { // DJ_263_CACHEHEAL: 空列表也重算
             java.util.List<String> discs = new java.util.ArrayList<>();
             java.util.List<String> all = WaxFollowSound.available();
             java.util.List<String> discTracks = new java.util.ArrayList<>();
@@ -42,7 +42,7 @@ public class DiscJockeyCDScreen extends Screen {
             }
             discs.addAll(discTracks);
             discs.addAll(musicTracks);
-            TRACKS = discs; // DJ_263_GUI3: 填进界面实际读取的静态字段
+            if (!discs.isEmpty()) TRACKS = discs; // DJ_263_CACHEHEAL: 空结果不落死缓存, 下次 init 再拉
             System.out.println("[wax] CD W available=" + all.size() + " disc=" + discTracks.size() + " music=" + musicTracks.size() + " total=" + discs.size());
         }
         int total = (TRACKS == null) ? 0 : TRACKS.size();

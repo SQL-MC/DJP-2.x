@@ -1,6 +1,6 @@
 {
-  "model": {
-    "type": "minecraft:model",
-    "model": "disc_jockey:item/jukebox_projector"
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "disc_jockey:item/note_block"
   }
 }

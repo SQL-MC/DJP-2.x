@@ -2,14 +2,14 @@
   "fabric:load_conditions": [
     {
       "condition": "fabric:registry_contains",
-      "values": ["disc_jockey:black_disc"]
+      "values": ["disc_jockey:blank_disc"]
     }
   ],
   "type": "minecraft:crafting_shaped",
-  "pattern": [" C ", "CJC", " C "],
+  "pattern": [" C ", "CRC", " C "],
   "key": {
     "C": "minecraft:cobblestone",
-    "J": "minecraft:jukebox"
+    "R": "minecraft:redstone_block"
   },
-  "result": { "id": "disc_jockey:black_disc", "count": 1 }
+  "result": { "id": "disc_jockey:blank_disc", "count": 1 }
 }

@@ -34,11 +34,11 @@ public final class WaxFollowSound {
     private WaxFollowSound() {}
 
     public static synchronized List<String> available() {
-        if (CACHED_AVAILABLE != null) return new ArrayList<>(CACHED_AVAILABLE); // DJ_263_FASTAVAIL
+        if (CACHED_AVAILABLE != null && !CACHED_AVAILABLE.isEmpty()) return new ArrayList<>(CACHED_AVAILABLE); // DJ_263_CACHEHEAL: 空缓存视为未命中
         scan();
         List<String> out = new ArrayList<>(SOUNDS.keySet());
         Collections.sort(out);
-        CACHED_AVAILABLE = new ArrayList<>(out); // DJ_263_FASTAVAIL: 4993 项排序只做一次
+        if (!out.isEmpty()) CACHED_AVAILABLE = new ArrayList<>(out); // DJ_263_CACHEHEAL: 空值不落缓存, 下次调用重扫
         return out;
     }
 
@@ -126,31 +126,57 @@ public final class WaxFollowSound {
     }
 
     /** 反射不到 SoundLibrary 时, 直接读资源包里的 sounds.json 列全部 sounds[].name. */
+    /** DJ_263_STACKMERGE: walk the whole resource stack, not just the top sounds.json. */
     private static void jsonFallback() {
         try {
-            Object opt = Minecraft.getInstance().getResourceManager()
-                .getResource(Identifier.fromNamespaceAndPath("minecraft", "sounds.json"));
-            Object res = null;
-            if (opt instanceof java.util.Optional<?>) {
-                java.util.Optional<?> o = (java.util.Optional<?>) opt;
-                if (o.isPresent()) res = o.get();
+            Object rm = Minecraft.getInstance().getResourceManager();
+            Object id = Identifier.fromNamespaceAndPath("minecraft", "sounds.json");
+            java.util.List<Object> resources = new java.util.ArrayList<>();
+
+            Method stackM = null;
+            for (Method m : rm.getClass().getMethods())
+                if (m.getName().equals("getResourceStack") && m.getParameterCount() == 1) { stackM = m; break; }
+            if (stackM != null) {
+                Object stack = stackM.invoke(rm, id);
+                if (stack instanceof java.util.Collection<?>)
+                    for (Object o : (java.util.Collection<?>) stack) if (o != null) resources.add(o);
             }
-            if (res == null) { LOG.warn("[wax] CD: sounds.json not found"); return; }
-            Method open = null;
-            for (Method m : res.getClass().getMethods()) if (m.getParameterCount() == 0 && m.getName().equals("open")) { open = m; break; }
-            if (open == null) return;
-            try (java.io.Reader rd = new InputStreamReader((java.io.InputStream) open.invoke(res))) {
-                JsonObject root = JsonParser.parseReader(rd).getAsJsonObject();
-                for (Map.Entry<String, JsonElement> e : root.entrySet()) {
-                    if (!e.getValue().isJsonObject()) continue;
-                    JsonArray arr = e.getValue().getAsJsonObject().getAsJsonArray("sounds");
-                    if (arr == null) continue;
-                    for (JsonElement el : arr) {
-                        String n = null;
-                        if (el.isJsonPrimitive()) n = el.getAsString();
-                        else if (el.isJsonObject() && el.getAsJsonObject().has("name")) n = el.getAsJsonObject().get("name").getAsString();
-                        if (n != null && !n.isEmpty()) SOUNDS.putIfAbsent(n, null);
+            LOG.info("[wax] CD sounds.json sources: {} stack entries", resources.size());
+
+            if (resources.isEmpty()) {
+                Method singleM = null;
+                for (Method m : rm.getClass().getMethods())
+                    if (m.getName().equals("getResource") && m.getParameterCount() == 1) { singleM = m; break; }
+                if (singleM != null) {
+                    Object opt = singleM.invoke(rm, id);
+                    if (opt instanceof java.util.Optional<?>) {
+                        java.util.Optional<?> o = (java.util.Optional<?>) opt;
+                        if (o.isPresent() && o.get() != null) resources.add(o.get());
                     }
+                }
+            }
+            if (resources.isEmpty()) { LOG.warn("[wax] CD: sounds.json not found"); return; }
+
+            for (Object res : resources) {
+                Method open = null;
+                for (Method m : res.getClass().getMethods())
+                    if (m.getParameterCount() == 0 && m.getName().equals("open")) { open = m; break; }
+                if (open == null) continue;
+                try (java.io.Reader rd = new InputStreamReader((java.io.InputStream) open.invoke(res))) {
+                    JsonObject root = JsonParser.parseReader(rd).getAsJsonObject();
+                    for (Map.Entry<String, JsonElement> e : root.entrySet()) {
+                        if (!e.getValue().isJsonObject()) continue;
+                        JsonArray arr = e.getValue().getAsJsonObject().getAsJsonArray("sounds");
+                        if (arr == null) continue;
+                        for (JsonElement el : arr) {
+                            String n = null;
+                            if (el.isJsonPrimitive()) n = el.getAsString();
+                            else if (el.isJsonObject() && el.getAsJsonObject().has("name")) n = el.getAsJsonObject().get("name").getAsString();
+                            if (n != null && !n.isEmpty()) SOUNDS.putIfAbsent(n, null);
+                        }
+                    }
+                } catch (Throwable one) {
+                    LOG.warn("[wax] CD sounds.json entry skipped: {}", String.valueOf(one));
                 }
             }
             LOG.info("[wax] CD sounds.json fallback: {} concrete tracks", SOUNDS.size());
