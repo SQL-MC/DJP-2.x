@@ -1,0 +1,16 @@
+{
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:registry_contains",
+      "values": ["disc_jockey:pocket_jukebox"]
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["CCC", "CSC", "CJC"],
+  "key": {
+    "C": "minecraft:copper_nugget",
+    "J": "minecraft:jukebox",
+    "S": "minecraft:string"
+  },
+  "result": { "id": "disc_jockey:pocket_jukebox", "count": 1 }
+}

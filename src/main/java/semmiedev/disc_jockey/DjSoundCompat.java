@@ -22,7 +22,7 @@ public final class DjSoundCompat {
     }
 
     public static net.minecraft.client.resources.sounds.SimpleSoundInstance forUI(Object raw, float pitch, float volume) {
-        return net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+        return semmiedev.disc_jockey.wax.audio.WaxSoundBridge.forUI(
                 DjSoundCompat.<net.minecraft.sounds.SoundEvent>holder(raw), pitch, volume);
     }
 }

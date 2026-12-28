@@ -25,6 +25,8 @@ public final class DiscJockeyCreativeTab {
                     .displayItems((params, output) -> {
                             if (semmiedev.disc_jockey.Main.config == null || !semmiedev.disc_jockey.Main.config.enableJukeboxProjectorItem) return;
                             if (JukeboxProjectorItem.INSTANCE != null) output.accept(JukeboxProjectorItem.INSTANCE);
+            if (semmiedev.disc_jockey.Main.POCKET_JUKEBOX != null) output.accept(semmiedev.disc_jockey.Main.POCKET_JUKEBOX);
+                            for (Object it : semmiedev.disc_jockey.Main.djCustomDiscItems()) if (it != null) output.accept((net.minecraft.world.level.ItemLike) it);
                         })
                     .build());
 

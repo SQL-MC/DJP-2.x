@@ -18,22 +18,26 @@
   "license": "MIT",
   "icon": "assets/disc_jockey/icon.png",
   "environment": "client",
-  "entrypoints": {
-  "main": [],
-  "client": [
-    "semmiedev.disc_jockey.Main"
+  "jars": [ 
+    { "file": "META-INF/jars/jlayer-1.0.1.jar" },
+    { "file": "META-INF/jars/lwjgl-tinyfd-3.4.3.jar" },
+    { "file": "META-INF/jars/lwjgl-tinyfd-3.4.3-natives-windows.jar" }
   ],
+  "entrypoints": {
+  "main": [ "semmiedev.disc_jockey.wax.core.WaxMod" ],
+  "client": ["semmiedev.disc_jockey.Main", "semmiedev.disc_jockey.wax.core.WaxClient"],
   "modmenu": [
     "semmiedev.disc_jockey.ModMenuIntegration"
   ]
  },
   "accessWidener": "disc_jockey.accesswidener",
   "mixins": [
+    "wax.mixins.json",
     "disc_jockey.mixins.json"
   ],
   "depends": {
     "fabric-api": "*",
-    "minecraft": ">=26.4-rc.1",
+    "minecraft": ">=26.4",
     "cloth-config": "*"
   }
 }
