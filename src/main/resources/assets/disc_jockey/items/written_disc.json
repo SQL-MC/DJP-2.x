@@ -1,0 +1,11 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "disc_jockey:item/written_disc",
+    "tints": [
+      {
+        "type": "disc_jockey:wax_disc_color"
+      }
+    ]
+  }
+}
