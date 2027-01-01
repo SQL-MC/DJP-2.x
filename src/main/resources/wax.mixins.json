@@ -1,0 +1,19 @@
+{
+	"required": true,
+	"package": "semmiedev.disc_jockey.wax.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"WaxJukeboxPlayMixin",
+		"WaxJukeboxAcceptMixin",
+		"WaxJukeboxSignalMixin"
+	],
+	"client": [
+		"WaxTintSourcesMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

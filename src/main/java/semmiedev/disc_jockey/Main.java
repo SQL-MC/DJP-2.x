@@ -174,6 +174,30 @@ public class Main {
 
     private static final ConcurrentLinkedQueue<Screen> pendingScreens = new ConcurrentLinkedQueue<>();
 
+    /** DJ_REG_MERGE: Custom Disc 物品以反射取出, 不引入编译期依赖(4 工程源码均无 custom_disc.*). */
+    public static java.util.List<Object> djCustomDiscItems() {
+        java.util.List<Object> out = new java.util.ArrayList<>();
+        try {
+            Class<?> c = Class.forName("custom_disc.items.ModItems");
+            for (String n : new String[]{"BLANK_DISC", "JUKEBOX_MINECART_ITEM"}) {
+                try { Object v = c.getField(n).get(null); if (v != null) out.add(v); }
+                catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    /** DJ_REG_MERGE: 以 Main 为单点触发 Custom Disc 侧注册; 类加载天然幂等, 重复入口不会二次注册. */
+    private static void registerCustomDisc() {
+        for (String cn : new String[]{"custom_disc.items.ModItems", "custom_disc.entity.ModEntities"}) {
+            try { Class.forName(cn); } catch (Throwable ignored) {}
+        }
+        try {
+            Class<?> n = Class.forName("custom_disc.network.ModNetwork");
+            try { n.getMethod("register").invoke(null); } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
+        System.out.println("[Disc Jockey] Custom Disc 注册已并入 Main, 物品数=" + djCustomDiscItems().size());
+    }
     public static void openScreenOnNextTick(Screen screen) {
         if (screen != null) pendingScreens.offer(screen);
     }
@@ -184,6 +208,10 @@ public class Main {
     public static final DeferredRegister<CreativeModeTab> TABS =
             DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);
 
+    /** DJ_CD_V2: 口袋唱片机, 与投影仪同处 Main 单点注册. */
+    public static final Supplier<net.minecraft.world.item.Item> POCKET_JUKEBOX_ITEM =
+            ITEMS.registerItem("pocket_jukebox",
+                    p -> new semmiedev.disc_jockey.wax.core.WaxPocketJukeboxItem(p.stacksTo(1)));
     public static final Supplier<JukeboxProjectorItem> JUKEBOX_PROJECTOR_ITEM =
             ITEMS.registerItem("jukebox_projector",
                     props -> {
@@ -202,19 +230,39 @@ public class Main {
             () -> CreativeModeTab.builder()
                     .title(Component.translatable(MOD_ID, "jukebox_projector"))
                     .icon(() -> Config.INSTANCE.enableJukeboxProjectorItem ? new ItemStack(JUKEBOX_PROJECTOR_ITEM.get()) : ItemStack.EMPTY)
-                    .displayItems((params, output) -> {
-                            if (!Config.INSTANCE.enableJukeboxProjectorItem) return;
-                            try { output.accept(JUKEBOX_PROJECTOR_ITEM.get()); } catch (Throwable ignored) {}
-                        })
+                                         .displayItems((params, output) -> {
+                         if (Config.INSTANCE.enableJukeboxProjectorItem) {
+                             try { output.accept(JUKEBOX_PROJECTOR_ITEM.get()); } catch (Throwable ignored) {}
+                         }
+                         try { output.accept(POCKET_JUKEBOX_ITEM.get()); } catch (Throwable ignored) {}
+                         try { output.accept(semmiedev.disc_jockey.wax.core.WaxRegistry.BLANK_DISC.get()); } catch (Throwable ignored) {}
+                         try { output.accept(semmiedev.disc_jockey.wax.core.WaxRegistry.WRITTEN_DISC.get()); } catch (Throwable ignored) {}
+                         })
                     .build());
 
     public Main(IEventBus bus, ModContainer container) {
         ITEMS.register(bus);
         TABS.register(bus);
+        semmiedev.disc_jockey.wax.core.WaxRegistry.register(bus);
+        bus.addListener(semmiedev.disc_jockey.wax.net.WaxNetwork::onRegisterPayloads);
+        registerCustomDisc();
+        bus.addListener((net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent e) -> {
+            if (e.getTabKey() == DiscJockeyCreativeTab.KEY) {
+                for (Object it : djCustomDiscItems()) if (it != null) e.accept((net.minecraft.world.level.ItemLike) it);
+            }
+        });
         container.registerConfig(ModConfig.Type.CLIENT, Config.SPEC);
         config = Config.INSTANCE;
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
                 (net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> refundProjectorIfDisabled(net.minecraft.client.Minecraft.getInstance())); 
+        // DJ_264_NEO_TICK: 26.3 wax tick drivers
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.client.event.ClientTickEvent.Post e) -> {
+            semmiedev.disc_jockey.wax.audio.WaxPlayer.tick();
+            semmiedev.disc_jockey.wax.audio.WaxNbsBridge.tick();
+            semmiedev.disc_jockey.wax.audio.WaxVanillaPlay.tick();
+            semmiedev.disc_jockey.wax.audio.WaxNbsSoundEmitter.tick();
+        });
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.tick.ServerTickEvent.Post e) -> semmiedev.disc_jockey.wax.net.WaxDispatch.tick());
 
         songsFolder = new File(FMLPaths.CONFIGDIR.get().toFile()
                 + File.separator + MOD_ID + File.separator + "songs");
@@ -637,3 +685,4 @@ public class Main {
         } catch (Throwable t) { System.out.println("[Disc Jockey] reload FAILED: " + t); }
     }
 }
+

@@ -60,6 +60,8 @@ configurations {
 
 dependencies {
     implementation "net.neoforged:neoforge:${neo_version}"
+    implementation files('libs/wax/jlayer-1.0.1.jar')
+    implementation files('libs/wax/lwjgl-tinyfd-3.4.3.jar')
 }
 
 // ===== 资源处理：与 Fabric 版同款写法（单字符串 filesMatching + 内联 expand） =====

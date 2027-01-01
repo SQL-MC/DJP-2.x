@@ -129,6 +129,14 @@ public class SongTimeSliderWidget extends AbstractSliderButton {
         double v = elapsed / total;
         if (v < 0) v = 0;
         if (v > 1) v = 1;
+        // DJ_HOLD_VALUE: 父类拖动只改 value、松手才调 applyValue; 偏离真实进度即视为拖动中
+        if (Math.abs(value - v) > 0.002D) {
+            if (djPendingValue < 0D) djLastUserMs = System.currentTimeMillis();
+            djPendingValue = value;
+            djUserDragging(); // 到 220ms 自然提交一次; t0 已重设, 不降速
+            updateMessage();
+            return;
+        }
         if (djUserDragging()) { updateMessage(); return; }
         value = v;
         updateMessage();

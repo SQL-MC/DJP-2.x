@@ -1,4 +1,10 @@
 {
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:registry_contains",
+      "values": ["disc_jockey:jukebox_projector"]
+    }
+  ],
   "type": "minecraft:crafting_shaped",
   "pattern": ["NJN", "NJN", "NJN"],
   "key": {
